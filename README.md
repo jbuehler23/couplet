@@ -1,21 +1,44 @@
-# cmux
+# claude-mux
 
 Tabs, split panes and saved spaces for Claude Code sessions, inside your terminal.
+The command is `cmux`.
+
+![A tour of cmux](media/tour.gif)
 
 Each pane runs a real `claude` process, or a shell. A background server owns the
 processes, so they keep working when you leave, and a space reopens with its
-layout and conversations after a restart.
+layout and conversations after a restart. The recording has its waiting times
+shortened, and there is a [video](media/tour.mp4) of it.
+
+This is an unofficial project. It is not made or endorsed by Anthropic.
+
+## Features
+
+- Tabs and split panes with Claude Code sessions and shells, by keyboard or mouse
+- A sidebar that groups sessions by status and says what each is waiting for
+- A key that goes to the session that has waited for you longest
+- Spaces, one per project, that reopen with all their sessions
+- Every saved conversation from any folder in one list, to open one or several
+- Moving a chat in from another terminal or from the background
+- Sessions in their own git worktree
+
+| Sessions, a split and what is waiting | Saved conversations from every folder |
+| --- | --- |
+| ![Main view](media/main.png) | ![Saved conversations](media/saved.png) |
 
 ## Install
 
-You need Rust and Claude Code 2.1.356 or newer. It is tested on Linux. macOS is
-meant to work and has not been tried.
+You need [Rust](https://rustup.rs) and Claude Code 2.1.356 or newer. It is tested
+on Linux. macOS is meant to work and has not been tried.
 
 ```
-cargo install --path .
-claude plugin marketplace add "$PWD"
+cargo install --git https://github.com/jbuehler23/claude-mux
+claude plugin marketplace add jbuehler23/claude-mux
 claude plugin install cmux@cmux
 ```
+
+From a checkout, use `cargo install --path .` and
+`claude plugin marketplace add "$PWD"`.
 
 ## Open
 
@@ -36,6 +59,8 @@ new chat.
 
 Press `ctrl+q`, then a key. The common ones show if you wait a moment, and
 `ctrl+q ?` lists and searches all of them.
+
+![The panel with the common keys](media/commands.png)
 
 | Key | Action |
 | --- | --- |
@@ -59,12 +84,13 @@ Press `ctrl+q`, then a key. The common ones show if you wait a moment, and
 | `Q` | Stop every session and quit |
 
 `shift+left` and `shift+right` change tabs without the prefix, as do
-`ctrl+pageup`, `ctrl+pagedown` and `alt+1` to `alt+9`. Press the prefix twice to send it to the program in the pane.
+`ctrl+pageup`, `ctrl+pagedown` and `alt+1` to `alt+9`. Press the prefix twice to
+send it to the program in the pane.
 
-The mouse works too. Click tabs, panes and sessions, drag a line between panes to resize,
-drag a tab to move it, drag a session from the sidebar onto a pane to split, use
-the wheel over the tabs or a pane, and right-click a session for its menu.
-Selecting text in a shell copies it.
+The mouse works too. Click tabs, panes and sessions, drag a line between panes to
+resize, drag a tab to move it, drag a session from the sidebar onto a pane to
+split, use the wheel over the tabs or a pane, and right-click a session for its
+menu. Selecting text in a shell copies it.
 
 ## Sessions
 
@@ -80,7 +106,8 @@ a space never sends a prompt.
 
 `ctrl+q s` finds every conversation Claude Code has saved, running or not. Those
 of this folder come first, the rest are grouped by folder, and typing searches
-titles and folders. Each opens in the current space and works in its own folder.
+titles and folders. Each opens in the current space, unless another space already has it, and works
+in its own folder.
 Mark several with `tab` and `enter` opens them all.
 
 A conversation that is open in another terminal or in the background is marked
@@ -126,12 +153,12 @@ Spaces are saved in `~/.local/state/cmux`.
   command do not carry over. Put the ones you always want in `claude` above.
 - Session status comes from files Claude Code keeps in `~/.claude/sessions`. That
   format is not documented and can change.
-- An unrelated macOS app also installs a command called `cmux`.
+- An unrelated macOS terminal also installs a command called `cmux`. With both
+  installed, the one that comes first in your `PATH` starts.
 
 ## Develop
 
-`cargo test` drives the real program in a terminal, with a script in place of
-Claude. `claude plugin test plugin` tests the plugin.
+See [CONTRIBUTING.md](CONTRIBUTING.md) and the [changelog](CHANGELOG.md).
 
 ## License
 
