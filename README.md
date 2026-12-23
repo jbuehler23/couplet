@@ -8,7 +8,7 @@ With a few Claude Code sessions open, it's hard to tell which one is waiting on 
 
 There's a [video](media/tour.mp4) too. Waits are sped up in both.
 
-Couplet is unofficial and not made or endorsed by Anthropic.
+Couplet is unofficial and not made or endorsed by Anthropic. It was written with the help of AI.
 
 ## Features
 
