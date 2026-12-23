@@ -135,7 +135,7 @@ fn bind(
             keys.push((chord, def.action, own.contains_key(def.id)));
         }
     }
-    // A key the person set wins over a default on the same key.
+    // A key the user set wins over a default on the same key.
     keys.sort_by_key(|(_, _, own)| !own);
     Ok(keys.into_iter().map(|(c, a, _)| (c, a)).collect())
 }

@@ -19,7 +19,7 @@ use crate::proto::{self, Attach, Bye, Request, Rgb, Target, ToClient, ToServer};
 
 const MAX_LOG: u64 = 1 << 20;
 
-/// What the terminal said about itself.
+/// What the terminal reports about itself.
 #[derive(Default)]
 struct Terminal {
     fg: Option<Rgb>,

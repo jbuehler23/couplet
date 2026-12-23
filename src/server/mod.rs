@@ -102,7 +102,7 @@ impl Client {
 
 struct Queued {
     sid: Sid,
-    /// Until when to wait for another process to let go of the conversation.
+    /// How long to wait for another process to release the conversation.
     until: Instant,
 }
 
@@ -519,7 +519,7 @@ impl Server {
                 self.stop_all("The Couplet server was stopped.");
                 let noun = if n == 1 { "session" } else { "sessions" };
                 ToClient::Done(Ok(format!(
-                    "Stopped {n} {noun}. `couplet` opens them again."
+                    "Stopped {n} {noun}. Run `couplet` to reopen them."
                 )))
             }
             Request::Leave(session) => {
@@ -552,7 +552,7 @@ impl Server {
                 Some(space) => {
                     let id = space.id;
                     self.delete_space(id);
-                    ToClient::Done(Ok(format!("Deleted {name}. Its conversations are kept.")))
+                    ToClient::Done(Ok(format!("Deleted {name}. Its chats are kept.")))
                 }
                 None => ToClient::Done(Err(format!("There is no space called {name}."))),
             },
@@ -731,7 +731,7 @@ impl Server {
         }
     }
 
-    /// Starts a session as soon as another process has let go of its conversation.
+    /// Starts a session once another process releases its conversation.
     fn wait_for(&mut self, sid: Sid) {
         self.queue.retain(|q| q.sid != sid);
         self.queue.push_front(Queued {
@@ -747,7 +747,7 @@ impl Server {
             return false;
         };
         let Some(transcript) = claude::transcript(&conversation) else {
-            self.toast(cid, "This chat is not saved, so it cannot open here");
+            self.toast(cid, "This chat is not saved, so it cannot move here");
             return false;
         };
         let sid = self.known(&conversation).unwrap_or_else(|| {
@@ -973,7 +973,7 @@ impl Server {
         }
     }
 
-    /// Whether a person has this session in front of them.
+    /// Whether a user is looking at this session.
     fn watched(&self, at: usize, sid: Sid) -> bool {
         let id = self.spaces[at].id;
         let looking = |c: &Client| c.focused && c.view.as_ref().is_some_and(|v| v.space == id);
@@ -1033,7 +1033,7 @@ impl Server {
         self.touch(at);
     }
 
-    /// Reads what the Claude processes say about themselves.
+    /// Reads the status of the Claude processes.
     fn poll(&mut self) {
         let mut running = claude::running();
         running.sort_by_key(|r| r.started_at);

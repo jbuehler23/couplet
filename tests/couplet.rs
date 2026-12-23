@@ -1,4 +1,4 @@
-//! Drives the real program in a terminal, with a script in place of Claude.
+//! Runs Couplet in a terminal with a fake Claude script.
 
 use std::io::{Read, Write};
 use std::os::unix::fs::PermissionsExt;
@@ -319,7 +319,7 @@ fn a_space_reopens_with_its_layout_and_conversations() {
         .collect();
     assert_eq!(
         w.say(&["stop"]),
-        "Stopped 2 sessions. `couplet` opens them again."
+        "Stopped 2 sessions. Run `couplet` to reopen them."
     );
     assert!(s.ended());
 

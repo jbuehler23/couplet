@@ -17,7 +17,7 @@ use crate::space::Space;
 
 pub struct Scene<'a> {
     pub space: &'a Space,
-    /// Sessions in every space that need the person.
+    /// Sessions in every space that need input.
     pub waiting: usize,
     pub config: &'a Config,
     pub now: u64,
@@ -1228,7 +1228,7 @@ enum Line {
     Detail(usize, String),
 }
 
-/// What the person has to answer, or where the session works when that is not
+/// What the user has to answer, or where the session works when that is not
 /// the folder of its space.
 fn detail(space: &Space, s: &Session) -> Option<String> {
     if s.status == Status::NeedsYou && s.waiting_for.is_some() {
@@ -1416,7 +1416,7 @@ mod tests {
     fn question() -> Overlay {
         Overlay::Confirm {
             text: "Delete the space work?".into(),
-            about: "Its conversations are kept.".into(),
+            about: "Its chats are kept.".into(),
             yes: Cmd::StopServer,
             at: 0,
         }

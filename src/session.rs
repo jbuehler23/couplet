@@ -45,7 +45,7 @@ pub enum Status {
     Opening,
     Working,
     NeedsYou,
-    /// Finished while nobody was looking.
+    /// Finished while out of view.
     Done,
     Idle,
     /// A shell.

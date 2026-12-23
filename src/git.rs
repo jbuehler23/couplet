@@ -1,4 +1,4 @@
-//! Reads what little Couplet shows about a repository, without running git.
+//! Reads the root and branch of a repository without running git.
 
 use std::path::{Path, PathBuf};
 

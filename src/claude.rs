@@ -233,8 +233,8 @@ pub fn saved(first: &Path, mut found: impl FnMut(Vec<Saved>, bool)) {
     found(all, true);
 }
 
-/// Variables a Claude process sets for its children. A session started with
-/// them would take itself for a part of the one that opened Couplet.
+/// Variables Claude sets for its children. A new session that inherits them
+/// acts as part of the one that opened Couplet.
 pub fn clean_env(env: impl IntoIterator<Item = (String, String)>) -> HashMap<String, String> {
     const EXACT: &[&str] = &[
         "AI_AGENT",

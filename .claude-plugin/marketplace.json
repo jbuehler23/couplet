@@ -5,7 +5,7 @@
     {
       "name": "couplet",
       "source": "./plugin",
-      "description": "Tabs, split panes and saved spaces for Claude Code sessions"
+      "description": "Tabs and split panes for Claude Code"
     }
   ]
 }

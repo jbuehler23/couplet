@@ -22,7 +22,7 @@ pub enum Cmd {
     Show(Sid),
     /// Ends the Claude process outside Couplet that has the conversation, and opens it here.
     TakeOver(Sid),
-    /// The same, after the person agreed to stop its work.
+    /// The same, after the user agreed to stop its work.
     TakeOverNow(Sid),
     Stop(Sid),
     Remove(Sid),
@@ -182,7 +182,7 @@ pub struct View {
     pub cols: u16,
     pub rows: u16,
     pub space: Uuid,
-    /// Unset until the person decides, then the width of the terminal does.
+    /// Set when the user toggles it. Before that the terminal width decides.
     pub sidebar: Option<bool>,
     pub side_focus: bool,
     pub side_at: usize,
@@ -194,9 +194,9 @@ pub struct View {
     pub tab_scroll: usize,
     pub tab_seen: usize,
     pub prefix: bool,
-    /// When the prefix lapses after a key that may be pressed again.
+    /// When the prefix expires after a repeatable key.
     pub prefix_until: Option<Instant>,
-    /// When to show the commands, for someone who stops after the prefix.
+    /// When to show the commands after the prefix.
     pub menu_at: Option<Instant>,
     pub menu: bool,
     pub overlay: Option<Overlay>,

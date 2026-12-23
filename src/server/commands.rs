@@ -106,7 +106,7 @@ impl Server {
                 }
             }
             Cmd::StopServer => {
-                self.stop_all("Couplet closed. Running it again reopens your sessions.")
+                self.stop_all("Couplet closed. Run it again to reopen your sessions.")
             }
             Cmd::CloseOverlay => {}
         }
@@ -246,7 +246,7 @@ impl Server {
                     };
                     self.set_overlay(cid, Some(find));
                 } else if s.kind == Kind::Claude {
-                    // Claude keeps the chat itself in full screen and searches it there.
+                    // In full screen Claude holds the chat, so use its own search.
                     let open = live.last_row().contains("Showing detailed transcript");
                     live.write(if open {
                         b"/".to_vec()
@@ -254,7 +254,7 @@ impl Server {
                         b"\x0f/".to_vec()
                     });
                 } else {
-                    self.toast(cid, "A program in full screen has to search by itself");
+                    self.toast(cid, "Search is not available in full-screen programs");
                 }
             }
             Action::NewShell => {
@@ -391,7 +391,7 @@ impl Server {
         }
         let known = |r: &claude::Running| process::is_claude(r.pid, r.proc_start.as_deref());
         if !outside.iter().all(known) {
-            let text = "Couplet cannot tell which process has this chat. Close it there first";
+            let text = "Cannot tell which process has this chat. Close it there first";
             return self.toast(cid, text);
         }
         if !sure && outside.iter().any(|r| r.is_occupied()) {
@@ -417,7 +417,7 @@ impl Server {
 
     /// Ends a background session of Claude Code.
     fn stop_job(&self, cid: u64, job: String) {
-        // The setting may name a program that only starts Claude, such as npx.
+        // The setting can be a launcher such as npx.
         let own = &self.config.claude[0];
         let program = if own.contains("claude") {
             own
@@ -536,7 +536,7 @@ impl Server {
         let id = source.and_then(|s| s.claude_id.clone());
         let (Some(source), Some(id)) = (source, id.filter(|id| claude::transcript(id).is_some()))
         else {
-            self.toast(cid, "A tangent needs a Claude session with a conversation");
+            self.toast(cid, "There is no chat here to copy");
             return;
         };
         let mut s = Session::new(Kind::Claude, source.cwd.clone());
@@ -678,7 +678,7 @@ impl Server {
     pub(super) fn ask_delete(&mut self, cid: u64, id: Uuid) {
         if let Some(at) = self.space_at(id) {
             let text = format!("Delete the space {}?", self.spaces[at].name);
-            let about = "Its conversations are kept.";
+            let about = "Its chats are kept.";
             self.confirm(cid, text, about, Cmd::DeleteSpace(id));
         }
     }

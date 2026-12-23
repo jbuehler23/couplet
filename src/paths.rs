@@ -8,7 +8,7 @@ pub fn home() -> PathBuf {
 }
 
 /// The folder for the socket, readable by this user alone. It is not in the
-/// system's folder for sockets, which goes away when the person logs out.
+/// system's folder for sockets, which goes away on logout.
 pub fn runtime() -> Result<PathBuf> {
     let uid = unsafe { libc::getuid() };
     let dir =

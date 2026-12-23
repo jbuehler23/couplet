@@ -1,7 +1,7 @@
 {
   "name": "couplet",
   "version": "0.1.0",
-  "description": "Opens Couplet, with tabs, split panes and saved spaces, from inside Claude Code",
+  "description": "Opens Couplet, tabs and split panes for Claude Code",
   "license": "MIT OR Apache-2.0",
   "author": {
     "name": "jbuehler23"

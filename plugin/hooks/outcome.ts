@@ -1,10 +1,10 @@
-/** What Couplet reports when the person leaves it. */
+/** What Couplet reports when the user leaves it. */
 export type Left = { message: string | null; takeBack: string | null; running: number }
 
 /** How a chat that moved into Couplet stands. Undefined when Couplet gave no answer. */
 export type Moved = { id: string; isHeld: boolean | undefined }
 
-/** The chat to open again, if any, and what to tell the person. */
+/** The chat to open again, if any, and what to tell the user. */
 export type Outcome = { back: string | null; note: string | undefined }
 
 function stillRunning(n: number): string | undefined {

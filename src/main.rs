@@ -21,7 +21,7 @@ use clap::{Args, Parser, Subcommand};
 
 use proto::{Request, Target, ToClient};
 
-/// Tabs, split panes and saved spaces for Claude Code sessions.
+/// Tabs and split panes for Claude Code.
 #[derive(Parser)]
 #[command(name = "couplet", version = concat!(env!("CARGO_PKG_VERSION"), " for Claude Code"), args_conflicts_with_subcommands = true)]
 struct Cli {
@@ -33,15 +33,15 @@ struct Cli {
 
 #[derive(Args, Default)]
 struct Open {
-    /// Space to open. Without one, the space of the current folder.
+    /// Space to open, by default the one for the current folder.
     name: Option<String>,
-    /// Open the space used last, whatever its folder.
+    /// Open the last space you used.
     #[arg(short, long, conflicts_with = "name")]
     resume: bool,
-    /// Choose from the saved spaces.
+    /// Pick a space from a list.
     #[arg(short, long, conflicts_with_all = ["name", "resume"])]
     pick: bool,
-    /// Make a new space in the current folder.
+    /// Make another space for the current folder.
     #[arg(short, long, conflicts_with_all = ["resume", "pick"])]
     new: bool,
     /// Bring in this conversation from the Claude session that ran Couplet.
@@ -57,11 +57,11 @@ struct Open {
 
 #[derive(Subcommand)]
 enum Cmd {
-    /// List the spaces.
+    /// List spaces.
     Ls,
-    /// Delete a space. Its conversations are kept.
+    /// Delete a space. Its chats are kept.
     Rm { name: String },
-    /// Stop every session and the server. `couplet` reopens them.
+    /// Stop all sessions and the server.
     Stop,
     /// Leave Couplet from a session inside it.
     #[command(hide = true)]
@@ -121,7 +121,7 @@ fn main() -> Result<()> {
 
 fn open(open: Open) -> Result<()> {
     if std::env::var_os("COUPLET_SESSION").is_some() {
-        bail!("you are in Couplet already");
+        bail!("already inside Couplet");
     }
     let target = match (open.name, open.new) {
         (name, true) => Target::New(name),
@@ -143,8 +143,8 @@ fn open(open: Open) -> Result<()> {
     match (bye.message, bye.running) {
         (Some(text), _) => println!("{text}"),
         (None, 0) => {}
-        (None, 1) => println!("1 session is still running. `couplet` goes back to it."),
-        (None, n) => println!("{n} sessions are still running. `couplet` goes back to them."),
+        (None, 1) => println!("1 session is still running. Run `couplet` to go back."),
+        (None, n) => println!("{n} sessions are still running. Run `couplet` to go back."),
     }
     Ok(())
 }
@@ -173,7 +173,7 @@ fn list() -> Result<()> {
         bail!("no answer from the server");
     };
     if spaces.is_empty() {
-        println!("No spaces yet. `couplet` makes one for the current folder.");
+        println!("No spaces yet. Run `couplet` to make one for this folder.");
     }
     let wide = spaces.iter().map(|s| s.name.len()).max().unwrap_or(0);
     for s in spaces {

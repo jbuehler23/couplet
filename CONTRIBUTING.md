@@ -1,36 +1,33 @@
 # Contributing
 
-Bug reports and pull requests are welcome. For a larger change, open an issue
-first so we can agree on the approach.
+Bug reports and pull requests are welcome. Open an issue first for larger changes.
 
 ## Build and test
 
 ```
-cargo build
 cargo test
 cargo clippy --all-targets
 cargo fmt --check
 claude plugin test plugin
 ```
 
-`cargo test` drives the real program in a terminal, with a script in place of
-Claude, so it needs no account and starts no chats.
+The tests use a fake `claude` script, so you don't need an account.
 
-To try a build next to the Couplet you use, give it its own folders:
+To run a dev build next to your installed Couplet, give it its own folders:
 
 ```
 export COUPLET_STATE_DIR=$HOME/couplet-dev COUPLET_RUNTIME_DIR=/tmp/couplet-dev
 cargo run
 ```
 
-## Where things are
+## Layout
 
-- `src/client.rs` draws frames and sends keys to the server.
-- `src/server` owns the sessions, handles input and draws the screen for each client.
-- `src/session.rs` runs one process in a terminal.
-- `src/space.rs` holds tabs, panes and what is saved.
-- `src/claude.rs` reads what Claude Code stores about sessions and chats.
-- `plugin` is the Claude Code plugin behind `claude tabs` and `/tabs`.
+- `src/client.rs` draws frames and sends keys to the server
+- `src/server` owns the sessions, handles input and draws each client's screen
+- `src/session.rs` runs a process in a terminal
+- `src/space.rs` has the tabs and panes, and saves them
+- `src/claude.rs` reads Claude Code's session and chat files
+- `plugin` is the Claude Code plugin
 
 ## License
 
