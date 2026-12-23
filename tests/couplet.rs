@@ -745,8 +745,9 @@ fn a_search_finds_what_has_scrolled_away() {
     let w = World::new("find");
     w.flag("long");
     let s = w.open("one", WIDE, &[]);
-    s.wait_for("line 200");
-    assert!(!s.text().contains("needle.one"));
+    s.wait("the last lines", |t| {
+        t.contains("line 200") && !t.contains("needle.one")
+    });
     s.act("/");
     s.send("needle.");
     s.wait_for("needle.one");
