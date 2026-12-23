@@ -1,0 +1,11 @@
+{
+  "name": "cmux",
+  "owner": { "name": "jbuehler23" },
+  "plugins": [
+    {
+      "name": "cmux",
+      "source": "./plugin",
+      "description": "Tabs, split panes and saved spaces for Claude Code sessions"
+    }
+  ]
+}
