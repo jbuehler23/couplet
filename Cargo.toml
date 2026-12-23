@@ -1,9 +1,18 @@
 [package]
-name = "cmux"
+name = "claude-mux"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.89"
 description = "Tabs, split panes and saved spaces for Claude Code sessions"
 license = "MIT OR Apache-2.0"
+repository = "https://github.com/jbuehler23/claude-mux"
+keywords = ["claude", "terminal", "multiplexer", "tui"]
+categories = ["command-line-utilities"]
+exclude = ["media", ".github"]
+
+[[bin]]
+name = "cmux"
+path = "src/main.rs"
 
 [dependencies]
 alacritty_terminal = { version = "0.26", default-features = false }

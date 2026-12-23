@@ -116,6 +116,7 @@ impl Server {
         let space_id = self.spaces[at].id;
         let root = self.spaces[at].root.clone();
         let shown = self.spaces[at].focused();
+        let near = self.spaces[at].folder_in_use();
         match action {
             Action::Split(dir) => {
                 if let Some(t) = self.spaces[at].tab_mut() {
@@ -223,8 +224,6 @@ impl Server {
                 self.ask(cid, "New session in folder", text, Purpose::SessionIn);
             }
             Action::NewWorktree => {
-                let near = shown.and_then(|sid| self.spaces[at].session(sid));
-                let near = near.map(|s| s.cwd.clone());
                 let repo = near.into_iter().chain([root]).find(|p| git::is_repo(p));
                 match repo {
                     Some(repo) => {
@@ -259,10 +258,7 @@ impl Server {
                 }
             }
             Action::NewShell => {
-                let cwd = shown
-                    .and_then(|sid| self.spaces[at].session(sid))
-                    .map_or(root, |s| s.cwd.clone());
-                self.start_new(space_id, Kind::Shell, cwd);
+                self.start_new(space_id, Kind::Shell, near.unwrap_or(root));
                 self.focus_panes(cid);
             }
             Action::Tangent => self.tangent(cid, at, shown),

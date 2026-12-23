@@ -23,7 +23,7 @@ use proto::{Request, Target, ToClient};
 
 /// Tabs, split panes and saved spaces for Claude Code sessions.
 #[derive(Parser)]
-#[command(version = concat!(env!("CARGO_PKG_VERSION"), " for Claude Code"), args_conflicts_with_subcommands = true)]
+#[command(name = "cmux", version = concat!(env!("CARGO_PKG_VERSION"), " for Claude Code"), args_conflicts_with_subcommands = true)]
 struct Cli {
     #[command(subcommand)]
     command: Option<Cmd>,

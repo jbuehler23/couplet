@@ -103,6 +103,13 @@ impl Space {
         self.sessions.iter_mut().find(|s| s.id == id)
     }
 
+    /// Where the focused session works, or another of its tab if the pane is empty.
+    pub fn folder_in_use(&self) -> Option<PathBuf> {
+        let rest = self.tab().into_iter().flat_map(|t| t.panes.values());
+        let mut ids = self.focused().into_iter().chain(rest.flatten().copied());
+        ids.find_map(|id| Some(self.session(id)?.cwd.clone()))
+    }
+
     pub fn tab(&self) -> Option<&Tab> {
         self.tabs.get(self.active)
     }

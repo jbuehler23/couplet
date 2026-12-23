@@ -617,6 +617,12 @@ fn chats_of_other_folders_open_in_their_own_folder() {
     s.wait_for("$");
     s.send("pwd\r");
     s.wait_for("everywhere/two");
+    s.act("p");
+    s.act("%");
+    s.act("c");
+    s.wait_for("$");
+    s.send("echo in $(basename $PWD)\r");
+    s.wait_for("in two");
 }
 
 #[test]
