@@ -18,6 +18,14 @@ use crate::session::{Live, Sid, Status};
 
 const WHEEL: i32 = 3;
 
+#[derive(Clone, Copy, PartialEq)]
+enum Search {
+    /// From the newest line, after the text changed.
+    Again,
+    Older,
+    Newer,
+}
+
 impl Server {
     pub(super) fn input(&mut self, cid: u64, event: Event) {
         let Some(c) = self.clients.get_mut(&cid) else {
@@ -133,7 +141,7 @@ impl Server {
         if !s.status.is_live() {
             return match chord.code {
                 KeyCode::Enter if s.status == Status::Elsewhere => {
-                    self.run(cid, Cmd::ShowForced(sid))
+                    self.run(cid, Cmd::TakeOver(sid))
                 }
                 KeyCode::Enter => self.run(cid, Cmd::Show(sid)),
                 KeyCode::Char('x') => self.run(cid, Cmd::Act(Action::ClosePane)),
@@ -162,6 +170,10 @@ impl Server {
                 Some(Overlay::Prompt { text, .. }) => return text.extend(line()),
                 Some(Overlay::List(list)) => return list.query.extend(line()),
                 Some(Overlay::Confirm { .. }) => return,
+                Some(Overlay::Find { text, .. }) => {
+                    text.extend(line());
+                    return self.find(cid, Search::Again);
+                }
                 None if v.side_focus => return v.search_side(|q| q.extend(line())),
                 None => {}
             }
@@ -220,6 +232,28 @@ impl Server {
         let Some(overlay) = &mut v.overlay else {
             return;
         };
+        if let Overlay::Find { text, .. } = overlay {
+            let search = match chord.code {
+                KeyCode::Enter | KeyCode::Up => Search::Older,
+                KeyCode::Down => Search::Newer,
+                KeyCode::Backspace => {
+                    text.pop();
+                    Search::Again
+                }
+                KeyCode::Char('u') if chord.mods == KeyModifiers::CONTROL => {
+                    text.clear();
+                    Search::Again
+                }
+                KeyCode::Char(c) if chord.mods.is_empty() => {
+                    text.push(c);
+                    Search::Again
+                }
+                KeyCode::Esc => return self.end_find(cid),
+                _ if chord == self.config.prefix => return self.end_find(cid),
+                _ => return,
+            };
+            return self.find(cid, search);
+        }
         if chord.code == KeyCode::Esc || chord == self.config.prefix {
             v.overlay = None;
             return;
@@ -241,6 +275,7 @@ impl Server {
                 KeyCode::Char('n' | '2') if plain => v.overlay = None,
                 _ => {}
             },
+            Overlay::Find { .. } => {}
             Overlay::Prompt { text, purpose, .. } => match chord.code {
                 KeyCode::Enter => {
                     let (purpose, text) = (purpose.clone(), std::mem::take(text));
@@ -289,6 +324,14 @@ impl Server {
                         if let Some(cmd) = row.map(|r| r.cmd.clone()) {
                             self.run(cid, cmd);
                         }
+                    }
+                    KeyCode::Tab if list.kind == ListKind::Saved => {
+                        list.mark();
+                        list.step(1);
+                    }
+                    KeyCode::Enter if !list.marked.is_empty() => {
+                        let marked = std::mem::take(&mut list.marked);
+                        self.run(cid, Cmd::OpenSaved(marked));
                     }
                     KeyCode::Enter => {
                         if let Some(cmd) = list.chosen().map(|r| r.cmd.clone()) {
@@ -431,6 +474,41 @@ impl Server {
         self.view_focus(cid).map(|(at, _)| at)
     }
 
+    fn find(&mut self, cid: u64, search: Search) {
+        let view = self.clients.get(&cid).and_then(|c| c.view.as_ref());
+        let Some(Overlay::Find { sid, text, last }) = view.and_then(|v| v.overlay.as_ref()) else {
+            return;
+        };
+        let (sid, text) = (*sid, text.clone());
+        let last = last.clone().filter(|_| search != Search::Again);
+        let live = self.session_mut(sid).and_then(|s| s.live.as_mut());
+        let found = live.and_then(|live| {
+            live.term.selection = None;
+            if text.is_empty() {
+                live.scroll(Scroll::Bottom);
+                return None;
+            }
+            live.find(&text, last, search != Search::Newer)
+        });
+        let view = self.clients.get_mut(&cid).and_then(|c| c.view.as_mut());
+        if let Some(Overlay::Find { last, .. }) = view.and_then(|v| v.overlay.as_mut()) {
+            *last = found;
+        }
+        self.redraw();
+    }
+
+    fn end_find(&mut self, cid: u64) {
+        let view = self.clients.get_mut(&cid).and_then(|c| c.view.as_mut());
+        let overlay = view.and_then(|v| v.overlay.take());
+        if let Some(Overlay::Find { sid, .. }) = overlay
+            && let Some(live) = self.session_mut(sid).and_then(|s| s.live.as_mut())
+        {
+            live.term.selection = None;
+            live.scroll(Scroll::Bottom);
+        }
+        self.redraw();
+    }
+
     fn overlay_mouse(&mut self, cid: u64, ev: MouseEvent, hit: Option<Hit>) {
         let Some(c) = self.clients.get_mut(&cid) else {
             return;
@@ -439,6 +517,12 @@ impl Server {
             return;
         };
         let press = matches!(ev.kind, MouseEventKind::Down(_));
+        if let Overlay::Find { .. } = overlay {
+            if press {
+                self.end_find(cid);
+            }
+            return;
+        }
         if let Overlay::List(list) = overlay {
             c.dirty = true;
             match (ev.kind, &hit) {

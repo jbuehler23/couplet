@@ -140,6 +140,7 @@ pub fn attach(target: Target, adopt: Option<String>, takes_back: bool) -> Result
         std::env::var(name).is_ok_and(|v| values.is_empty() || values.contains(&v.as_str()))
     };
     let attach = Attach {
+        pid: std::process::id(),
         cols,
         rows,
         cwd,

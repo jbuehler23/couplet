@@ -12,7 +12,7 @@ use crate::frame::{Cursor, Frame};
 use crate::glyphs;
 use crate::layout::Dir;
 use crate::proto::Rgb;
-use crate::session::{Live, Session, Status};
+use crate::session::{Kind, Live, Session, Status};
 use crate::space::Space;
 
 pub struct Scene<'a> {
@@ -101,6 +101,28 @@ fn width(text: &str) -> u16 {
     text.chars().map(crate::frame::char_width).sum()
 }
 
+fn waiting_text(n: usize, place: &str) -> Option<String> {
+    let verb = if n == 1 { "needs" } else { "need" };
+    (n > 0).then(|| format!("{} {n} {verb} input{place}", glyphs::STAR))
+}
+
+/// Breaks text into lines of at most `max` columns, between words where it can.
+fn wrap(text: &str, max: u16) -> Vec<String> {
+    let mut lines = vec![String::new()];
+    for word in text.split_whitespace() {
+        let line = lines.last_mut().expect("one line");
+        if line.is_empty() {
+            line.push_str(word);
+        } else if width(line) + 1 + width(word) <= max {
+            line.push(' ');
+            line.push_str(word);
+        } else {
+            lines.push(word.into());
+        }
+    }
+    lines
+}
+
 /// The end of `text` that fits in `max` columns.
 fn last_columns(text: &str, max: u16) -> &str {
     let mut used = 0;
@@ -173,11 +195,24 @@ pub fn draw(scene: &Scene, view: &mut View) -> Frame {
     }
     let style = p.theme.line;
     rules.draw(p.f, style);
-    p.footer(view, areas.footer);
-    if view.menu {
-        p.commands(areas.footer);
+    if areas.side.is_none() {
+        p.footer(view, areas.footer);
     }
-    if let Some(overlay) = &mut view.overlay {
+    if view.menu {
+        p.commands(view);
+    }
+    if let Some(Overlay::Find { sid, text, last }) = &view.overlay {
+        let pane = p.hits.iter().rev().find_map(|(_, h)| match h {
+            Hit::Pane(pane, area) => {
+                let shown = scene.space.tab()?.panes.get(pane)?;
+                (*shown == Some(*sid)).then_some(*area)
+            }
+            _ => None,
+        });
+        if let Some(area) = pane {
+            p.find(area, text, last.is_some());
+        }
+    } else if let Some(overlay) = &mut view.overlay {
         p.overlay(overlay);
     }
     view.hits = hits;
@@ -316,8 +351,8 @@ impl Painter<'_> {
             }
             Status::Elsewhere => {
                 let text = format!("{} is open outside cmux", s.title());
-                let open = ("enter", "open it here too", Cmd::ShowForced(s.id));
-                self.offer(area, &text, &[open, close]);
+                let open = "close it there and open it here";
+                self.offer(area, &text, &[("enter", open, Cmd::TakeOver(s.id)), close]);
             }
             Status::Opening if s.live.is_none() => {
                 let text = format!("Opening {}", s.title());
@@ -608,9 +643,14 @@ impl Painter<'_> {
             Rect::new(x, area.y, end - x, 1),
             Hit::Run(Cmd::Act(Action::Spaces)),
         ));
+        if let Some(branch) = &space.branch {
+            let room = (x + w).saturating_sub(end + 2);
+            self.f.text(end + 2, area.y, room, branch, self.theme.faint);
+        }
         if area.height < 5 {
             return;
         }
+        let area = self.side_footer(view, area);
         let y = area.y + 1;
         if view.side_focus || !view.side_query.is_empty() {
             let open = view.side_focus && view.overlay.is_none();
@@ -631,7 +671,8 @@ impl Painter<'_> {
         self.hits
             .push((Rect::new(area.x, y, area.width, 1), Hit::SideSearch));
 
-        let list = Rect::new(area.x, y + 2, area.width, area.bottom() - y - 2);
+        let room = area.bottom().saturating_sub(y + 2);
+        let list = Rect::new(area.x, y + 2, area.width, room);
         self.hits.push((list, Hit::SideList));
         let items = view.side_items(space);
         view.find_side_row(&items);
@@ -652,6 +693,13 @@ impl Painter<'_> {
                 Line::Gap => continue,
                 Line::Group(name) => {
                     self.f.text(x, row.y, w, name, bold());
+                    continue;
+                }
+                Line::Detail(i, text) => {
+                    self.f.text(x + 2, row.y, w - 2, text, self.theme.faint);
+                    if let SideItem::Session(id) = &items[*i] {
+                        self.hits.push((row, Hit::SideRow(*id)));
+                    }
                     continue;
                 }
                 Line::Item(i) => *i,
@@ -734,40 +782,43 @@ impl Painter<'_> {
         }
     }
 
+    /// Writes the keys to know from `x` on and returns the column after them.
+    fn key_hints(&mut self, view: &View, x: u16, y: u16, edge: u16, dot: bool) -> u16 {
+        let config = self.scene.config;
+        let prefix = config.prefix;
+        if view.prefix {
+            let style = self.theme.accent().add_modifier(Modifier::BOLD);
+            let x = self.f.text(x, y, edge, &prefix.to_string(), style);
+            let mut hints = vec![("esc to cancel".into(), Cmd::CloseOverlay)];
+            if let Some(key) = config.key_for(Action::Keys) {
+                let text = format!("{key} for all commands");
+                hints.insert(0, (text, Cmd::Act(Action::Keys)));
+            }
+            return self.hints(x, y, edge, true, hints);
+        }
+        let mut hints = vec![(format!("{prefix} for commands"), Cmd::Act(Action::Keys))];
+        if let Some(key) = config.key_for(Action::Leave) {
+            hints.push((format!("{prefix} {key} to leave"), Cmd::Act(Action::Leave)));
+        }
+        self.hints(x, y, edge, dot, hints)
+    }
+
     fn footer(&mut self, view: &View, r: Rect) {
         if r.height == 0 {
             return;
         }
-        let prefix = self.scene.config.prefix;
         let toast = view.toast.as_ref().map(|(text, _)| text);
         let edge = r
             .right()
             .saturating_sub(toast.map_or(0, |text| width(text) + 4));
         let mut x = r.x + 2;
-        if view.prefix {
-            let style = self.theme.accent().add_modifier(Modifier::BOLD);
-            x = self.f.text(x, r.y, r.width, &prefix.to_string(), style);
-            let mut hints = vec![("esc to cancel".into(), Cmd::CloseOverlay)];
-            if let Some(key) = self.scene.config.key_for(Action::Keys) {
-                let text = format!("{key} for all commands");
-                hints.insert(0, (text, Cmd::Act(Action::Keys)));
-            }
-            x = self.hints(x, r.y, edge, true, hints);
-        } else {
-            let n = self.scene.waiting;
-            let verb = if n == 1 { "needs" } else { "need" };
-            let text = format!("{} {n} {verb} input", glyphs::STAR);
-            let waiting = n > 0 && x + width(&text) <= edge;
-            if waiting {
-                let style = Style::new().fg(self.theme.needs);
-                x = self.button(x, r.y, &text, style, Cmd::Act(Action::Waiting));
-            }
-            let mut hints = vec![(format!("{prefix} for commands"), Cmd::Act(Action::Keys))];
-            if let Some(key) = self.scene.config.key_for(Action::Leave) {
-                hints.push((format!("{prefix} {key} to leave"), Cmd::Act(Action::Leave)));
-            }
-            x = self.hints(x, r.y, edge, waiting, hints);
+        let waiting = waiting_text(self.scene.waiting, "")
+            .filter(|text| !view.prefix && x + width(text) <= edge);
+        if let Some(text) = &waiting {
+            let style = Style::new().fg(self.theme.needs);
+            x = self.button(x, r.y, text, style, Cmd::Act(Action::Waiting));
         }
+        x = self.key_hints(view, x, r.y, edge, waiting.is_some());
         if let Some(text) = toast {
             let w = width(text).min(r.right().saturating_sub(x + 2));
             let at = r.right().saturating_sub(w + 2).max(x);
@@ -775,19 +826,53 @@ impl Painter<'_> {
         }
     }
 
+    /// Writes messages and keys at the bottom of the sidebar. Returns the rest of it.
+    fn side_footer(&mut self, view: &View, area: Rect) -> Rect {
+        let (x, w) = (area.x + 2, area.width.saturating_sub(3));
+        let space = self.scene.space;
+        // Outside full screen, Claude leaves the last row of its pane empty.
+        let raised = space.sessions.iter().any(|s| {
+            let live = s.live.as_ref().filter(|l| l.exited.is_none());
+            let inline = live.is_some_and(|l| !l.mode().contains(TermMode::ALT_SCREEN));
+            s.kind == Kind::Claude && s.status != Status::Opening && inline
+        });
+        let mut y = area.bottom() - 1 - u16::from(raised);
+        self.key_hints(view, x, y, x + w, false);
+        let here = space.sessions.iter();
+        let here = here.filter(|s| s.status == Status::NeedsYou).count();
+        let others = self.scene.waiting.saturating_sub(here);
+        if let Some(text) = waiting_text(others, " elsewhere")
+            && area.height > 8
+        {
+            y -= 1;
+            let style = Style::new().fg(self.theme.needs);
+            self.button(x, y, &text, style, Cmd::Act(Action::Waiting));
+        }
+        if let Some((text, _)) = &view.toast {
+            let mut lines = wrap(text, w);
+            lines.truncate(area.height.saturating_sub(6).clamp(1, 4) as usize);
+            y = y.saturating_sub(lines.len() as u16 + u16::from(area.height > 8));
+            for (i, line) in lines.iter().enumerate() {
+                self.f.text(x, y + i as u16, w, line, Style::new());
+            }
+        }
+        Rect::new(area.x, area.y, area.width, y.saturating_sub(area.y + 1))
+    }
+
     /// The commands used most, in columns over the bottom of the screen.
-    fn commands(&mut self, footer: Rect) {
+    fn commands(&mut self, view: &View) {
         const COMMANDS: &[(Action, &str)] = &[
             (Action::NewSession, "for new session"),
             (Action::NewShell, "for shell"),
             (Action::Tangent, "for tangent"),
+            (Action::NewWorktree, "for session in a worktree"),
             (Action::SavedSessions, "for saved sessions"),
             (Action::Waiting, "for waiting session"),
             (Action::Split(Dir::Right), "to split right"),
             (Action::Split(Dir::Down), "to split down"),
             (Action::Zoom, "to zoom pane"),
             (Action::ClosePane, "to close pane"),
-            (Action::ScrollUp, "to scroll up"),
+            (Action::Find, "to search pane"),
             (Action::NextTab, "for next tab"),
             (Action::PrevTab, "for previous tab"),
             (Action::RenameTab, "to rename tab"),
@@ -805,12 +890,13 @@ impl Painter<'_> {
             .filter_map(|(a, text)| Some((config.key_for(*a)?.to_string(), *a, *text)))
             .collect();
         const COLUMN: u16 = 32;
-        let columns = ((footer.width.saturating_sub(2)) / COLUMN).clamp(1, 4) as usize;
+        let all = self.f.area();
+        let columns = (all.width.saturating_sub(2) / COLUMN).clamp(1, 4) as usize;
         let rows = entries.len().div_ceil(columns) as u16;
-        if rows + 2 > footer.y {
+        if rows + 4 > all.height {
             return;
         }
-        let r = Rect::new(0, footer.y - rows - 2, footer.width, rows + 2);
+        let r = Rect::new(0, all.height - rows - 3, all.width, rows + 3);
         self.f.fill(r, Style::new());
         self.hits.push((r, Hit::Dialog));
         for x in r.left()..r.right() {
@@ -828,6 +914,7 @@ impl Painter<'_> {
             let area = Rect::new(x, y, end - x, 1);
             self.hits.push((area, Hit::Run(Cmd::Act(*action))));
         }
+        self.key_hints(view, r.x + 2, r.bottom() - 1, r.right(), false);
     }
 
     /// Clears a panel over the bottom of the screen and fades the rest.
@@ -846,8 +933,36 @@ impl Painter<'_> {
         r
     }
 
+    /// The search of a pane, over its last line.
+    fn find(&mut self, area: Rect, text: &str, found: bool) {
+        if area.height == 0 || area.width < 8 {
+            return;
+        }
+        let y = area.bottom() - 1;
+        self.f
+            .fill(Rect::new(area.x, y, area.width, 1), Style::new());
+        let (x, w) = (area.x + 2, area.width - 4);
+        self.search(x, y, w, last_columns(text, w - 3), true);
+        let state = match (text.is_empty(), found) {
+            (true, _) => "",
+            (_, true) => "enter for older ",
+            (_, false) => "not found ",
+        };
+        let dot = if state.is_empty() { "" } else { glyphs::MIDDOT };
+        let down = if found { "down for newer " } else { "" };
+        let more = if found { glyphs::MIDDOT } else { "" };
+        let hint = [state, dot, " ", down, more, " esc to close"].concat();
+        let hint = hint.trim();
+        let used = x + 3 + width(text).max(14);
+        let at = area.right().saturating_sub(width(hint) + 2);
+        if at > used {
+            self.f.text(at, y, width(hint), hint, self.theme.faint);
+        }
+    }
+
     fn overlay(&mut self, overlay: &mut Overlay) {
         match overlay {
+            Overlay::Find { .. } => {}
             Overlay::List(list) => self.list(list),
             Overlay::Prompt {
                 title,
@@ -863,6 +978,10 @@ impl Painter<'_> {
                 let y = r.y + if tight { 2 } else { 3 };
                 self.f.text(x, r.y + 1, w, title, bold());
                 self.f.text(x, y, 2, glyphs::POINTER, self.theme.select());
+                if text.is_empty() && matches!(purpose, Purpose::Worktree(_)) {
+                    let hint = "name, or nothing to have Claude pick one";
+                    self.f.text(x + 2, y, w - 2, hint, self.theme.faint);
+                }
                 let end = self
                     .f
                     .text(x + 2, y, w - 2, last_columns(text, w - 3), Style::new());
@@ -872,7 +991,7 @@ impl Painter<'_> {
                     shape: CursorShape::Beam,
                 });
                 let hint = match purpose {
-                    Purpose::SessionIn => "enter to start",
+                    Purpose::SessionIn | Purpose::Worktree(_) => "enter to start",
                     Purpose::NewSpace => "enter to create",
                     _ => "enter to save",
                 };
@@ -1007,7 +1126,7 @@ impl Painter<'_> {
         for (n, line) in lines.iter().skip(list.scroll).take(room).enumerate() {
             let y = top + n as u16;
             let at = match line {
-                Line::Gap => continue,
+                Line::Gap | Line::Detail(..) => continue,
                 Line::Group(name) => {
                     self.f.text(x, y, w, name, bold());
                     continue;
@@ -1026,8 +1145,13 @@ impl Painter<'_> {
             } else {
                 (Style::new(), pick(Style::new()))
             };
+            let marked = list.is_marked(row);
+            let good = Style::new().fg(self.theme.good);
+            let label = if marked { good } else { label };
             if chosen {
                 self.f.text(x, y, 1, glyphs::POINTER, self.theme.select());
+            } else if marked {
+                self.f.text(x, y, 1, glyphs::CHECK, good);
             }
             let x = x + 2;
             let text = if menu {
@@ -1047,9 +1171,12 @@ impl Painter<'_> {
             ListKind::Spaces => {
                 format!("ctrl+n for new {dot} ctrl+r to rename {dot} ctrl+d to delete")
             }
+            ListKind::Saved => "tab to mark".into(),
             _ => String::new(),
         };
+        let many = format!("enter to open {}", list.marked.len());
         let first = match list.kind {
+            _ if !list.marked.is_empty() => many.as_str(),
             ListKind::Keys => "enter to run",
             ListKind::Menu => "enter to select",
             _ => "enter to open",
@@ -1066,6 +1193,30 @@ enum Line {
     Gap,
     Group(String),
     Item(usize),
+    /// More about the item above.
+    Detail(usize, String),
+}
+
+/// What the person has to answer, or where the session works when that is not
+/// the folder of its space.
+fn detail(space: &Space, s: &Session) -> Option<String> {
+    if s.status == Status::NeedsYou && s.waiting_for.is_some() {
+        return s.waiting_for.clone();
+    }
+    if s.cwd == space.root {
+        return None;
+    }
+    let folder = match s.cwd.strip_prefix(&space.root) {
+        Ok(inside) => inside.display().to_string(),
+        Err(_) => s.cwd.file_name()?.to_string_lossy().into_owned(),
+    };
+    // Claude keeps work trees in a folder of the repository.
+    let folder = folder.replace(".claude/worktrees/", "");
+    let folder = crate::paths::plain(&folder);
+    Some(match &s.branch {
+        Some(b) if !b.ends_with(&folder) => format!("{folder} {} {b}", glyphs::MIDDOT),
+        _ => folder,
+    })
 }
 
 fn side_lines(space: &Space, items: &[SideItem]) -> Vec<Line> {
@@ -1086,6 +1237,10 @@ fn side_lines(space: &Space, items: &[SideItem]) -> Vec<Line> {
             last = group;
         }
         lines.push(Line::Item(i));
+        if let SideItem::Session(id) = item {
+            let text = space.session(*id).and_then(|s| detail(space, s));
+            lines.extend(text.map(|text| Line::Detail(i, text)));
+        }
     }
     lines
 }
@@ -1131,7 +1286,7 @@ mod tests {
     use std::path::PathBuf;
 
     use super::*;
-    use crate::session::Kind;
+
     use crate::space::Tab;
 
     const STATUSES: [Status; 9] = [
@@ -1178,6 +1333,38 @@ mod tests {
             beat: 0,
         };
         draw(&scene, view).to_text()
+    }
+
+    #[test]
+    fn the_keys_share_the_last_row_with_the_panes() {
+        let mut v = view(120, 30);
+        v.toast = Some((
+            "A message that is longer than the sidebar is wide goes over a few rows".into(),
+            std::time::Instant::now(),
+        ));
+        let text = show(&space(2), &mut v);
+        let last = text.lines().nth(29).unwrap();
+        assert!(last.contains("for commands"), "{text}");
+        assert!(last.contains('\u{2502}'), "{text}");
+        for word in
+            "A message that is longer than the sidebar is wide goes over a few rows".split(' ')
+        {
+            assert!(text.contains(word));
+        }
+    }
+
+    #[test]
+    fn a_session_says_what_it_waits_for_or_where_it_works() {
+        let mut space = space(2);
+        space.sessions[1].waiting_for = Some("permission prompt".into());
+        space.sessions[0].cwd = "/work/.claude/worktrees/login".into();
+        space.sessions[0].branch = Some("worktree-login".into());
+        let text = show(&space, &mut view(120, 30));
+        assert!(text.contains("permission prompt"), "{text}");
+        assert!(text.contains("    login "), "{text}");
+        space.sessions[0].branch = Some("trunk".into());
+        let text = show(&space, &mut view(120, 30));
+        assert!(text.contains("login \u{b7} trunk"), "{text}");
     }
 
     fn question() -> Overlay {

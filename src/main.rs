@@ -3,6 +3,7 @@ mod claude;
 mod client;
 mod config;
 mod frame;
+mod git;
 mod glyphs;
 mod keys;
 mod layout;

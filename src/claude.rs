@@ -35,6 +35,8 @@ pub struct Running {
     pub name: Option<String>,
     pub name_source: Option<String>,
     pub kind: Option<String>,
+    /// Names a background session to `claude stop`.
+    pub job_id: Option<String>,
     pub status: Option<String>,
     pub waiting_for: Option<String>,
     #[serde(default)]
@@ -48,6 +50,15 @@ impl Running {
     pub fn title(&self) -> Option<&String> {
         let made_up = self.name_source.as_deref() == Some("derived");
         self.name.as_ref().filter(|_| !made_up)
+    }
+
+    pub fn in_background(&self) -> bool {
+        self.kind.as_deref() == Some("bg")
+    }
+
+    /// Whether ending it now would cut something short.
+    pub fn is_occupied(&self) -> bool {
+        !matches!(self.status.as_deref(), Some("idle") | None)
     }
 }
 

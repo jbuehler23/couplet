@@ -46,6 +46,7 @@ pub enum Msg {
     Output(Sid, Uuid, Vec<u8>),
     /// A session's process, which run of it, its process id and exit code.
     Exited(Sid, Uuid, u32, u32),
+    Toast(u64, String),
     /// Saved conversations for a client, and whether these are all of them.
     Saved(u64, Vec<Saved>, bool),
     Signal,
@@ -61,6 +62,7 @@ enum Drag {
 }
 
 struct Client {
+    pid: Option<u32>,
     out: Sender<Vec<u8>>,
     unsent: Arc<AtomicUsize>,
     view: Option<View>,
@@ -289,7 +291,7 @@ impl Server {
         if self.clients.values().any(|c| c.dirty && c.can_draw()) {
             at(self.last_draw + FRAME);
         }
-        if self.any_live() {
+        if self.watches() {
             at(self.next_poll);
         }
         if !self.queue.is_empty() {
@@ -328,12 +330,21 @@ impl Server {
         next
     }
 
+    /// Whether the Claude processes on this machine matter to a session here.
+    fn watches(&self) -> bool {
+        self.any_live() || self.sessions().any(|s| s.status == Status::Elsewhere)
+    }
+
     fn any_live(&self) -> bool {
         self.sessions().any(|s| s.live.is_some())
     }
 
     fn sessions(&self) -> impl Iterator<Item = &Session> {
         self.spaces.iter().flat_map(|s| &s.sessions)
+    }
+
+    fn session(&self, id: Sid) -> Option<&Session> {
+        self.sessions().find(|s| s.id == id)
     }
 
     fn session_mut(&mut self, id: Sid) -> Option<&mut Session> {
@@ -414,6 +425,7 @@ impl Server {
             }
             Msg::Output(sid, run, bytes) => self.output(sid, run, &bytes),
             Msg::Exited(sid, run, pid, code) => self.exited(sid, run, pid, code),
+            Msg::Toast(cid, text) => self.toast(cid, text),
             Msg::Saved(cid, saved, all) => self.show_saved(cid, saved, all),
             Msg::Signal => self.stop_all("The cmux server was asked to stop."),
         }
@@ -450,6 +462,7 @@ impl Server {
             cid,
             Client {
                 out,
+                pid: None,
                 unsent: Arc::default(),
                 view: None,
                 drawn: None,
@@ -603,6 +616,7 @@ impl Server {
         let Some(c) = self.clients.get_mut(&cid) else {
             return;
         };
+        c.pid = Some(a.pid);
         c.takes_back = a.takes_back;
         c.adopted = a.adopt.clone();
         c.truecolor = a.truecolor;
@@ -709,6 +723,16 @@ impl Server {
         }
     }
 
+    /// Starts a session as soon as another process has let go of its conversation.
+    fn wait_for(&mut self, sid: Sid) {
+        self.queue.retain(|q| q.sid != sid);
+        self.queue.push_front(Queued {
+            sid,
+            until: Instant::now() + HANDOVER,
+        });
+        self.redraw();
+    }
+
     /// Brings in the conversation a client came from. Returns whether it could.
     fn adopt(&mut self, cid: u64, space: Uuid, conversation: String, cwd: &Path) -> bool {
         let Some(mut at) = self.space_at(space) else {
@@ -736,11 +760,7 @@ impl Server {
         {
             s.cwd = cwd.to_path_buf();
             s.set_status(Status::Opening);
-            self.queue.retain(|q| q.sid != sid);
-            self.queue.push_front(Queued {
-                sid,
-                until: Instant::now() + HANDOVER,
-            });
+            self.wait_for(sid);
         }
         true
     }
@@ -777,7 +797,7 @@ impl Server {
         let sid = session.id;
         self.spaces[at].sessions.push(session);
         self.place(at, sid);
-        self.start(sid, false);
+        self.start(sid);
         Some(sid)
     }
 
@@ -809,9 +829,8 @@ impl Server {
             .and_then(|c| c.view.as_ref())
     }
 
-    /// Starts a session's process. Without `force`, a conversation that is
-    /// open in another Claude process is left alone.
-    fn start(&mut self, sid: Sid, force: bool) {
+    /// Starts a session's process, unless another Claude process has the conversation.
+    fn start(&mut self, sid: Sid) {
         let size = self.pane_size(sid);
         let Some(at) = self.space_of(sid) else { return };
         let root = self.spaces[at].root.clone();
@@ -839,19 +858,23 @@ impl Server {
                     .claude_id
                     .get_or_insert_with(|| Uuid::new_v4().to_string())
                     .clone();
-                if taken || !force && claude::running().iter().any(|r| r.session_id == id) {
+                if taken || claude::running().iter().any(|r| r.session_id == id) {
                     s.set_status(Status::Elsewhere);
                     self.touch(at);
                     return;
                 }
                 if claude::transcript(&id).is_some() {
-                    s.fork_of = None;
+                    (s.fork_of, s.worktree) = (None, None);
                     argv.extend(["--resume".into(), id]);
                 } else {
                     // Nothing was said yet, or it was said under another Claude folder.
                     // The id stays, so the conversation can still be found there.
                     if let Some(from) = s.fork_of.clone() {
                         argv.extend(["--resume".into(), from, "--fork-session".into()]);
+                    }
+                    if let Some(name) = s.worktree.clone() {
+                        argv.push("--worktree".into());
+                        argv.extend(Some(name).filter(|n| !n.is_empty()));
                     }
                     argv.extend(["--session-id".into(), id]);
                 }
@@ -1035,6 +1058,11 @@ impl Server {
 
         let mut news = Vec::new();
         for at in 0..self.spaces.len() {
+            let branch = crate::git::branch(&self.spaces[at].root);
+            if self.spaces[at].branch != branch {
+                self.spaces[at].branch = branch;
+                self.redraw();
+            }
             for i in 0..self.spaces[at].sessions.len() {
                 let sid = self.spaces[at].sessions[i].id;
                 let watched = self.watched(at, sid);
@@ -1054,7 +1082,9 @@ impl Server {
                     .map(|i| &running[*i])
                     // A leftover file of an earlier process with the same number.
                     .filter(|r| r.started_at / 1000 + 5 >= live.started_at);
-                let mut changed = false;
+                let branch = crate::git::branch(&s.cwd);
+                let mut changed = s.branch != branch;
+                s.branch = branch;
                 let before = s.status;
                 match entry {
                     Some(r) => {
@@ -1068,8 +1098,10 @@ impl Server {
                         }
                         if s.kind == Kind::Claude && s.cwd != r.cwd && r.cwd.is_dir() {
                             s.cwd = r.cwd.clone();
+                            s.worktree = None;
                             changed = true;
                         }
+                        changed |= s.waiting_for != r.waiting_for;
                         s.waiting_for = r.waiting_for.clone();
                         let status = match r.status.as_deref() {
                             Some("busy") => Status::Working,
@@ -1167,7 +1199,7 @@ impl Server {
         if let Some(limit) = self.shutdown {
             return now >= limit || !self.any_live();
         }
-        if now >= self.next_poll && self.any_live() {
+        if now >= self.next_poll && self.watches() {
             self.poll();
             self.stop_unused();
             self.next_poll = now + POLL;
@@ -1250,7 +1282,7 @@ impl Server {
             self.next_start = now + START_GAP / 3;
             self.queue.push_back(q);
         } else {
-            self.start(q.sid, false);
+            self.start(q.sid);
         }
     }
 
@@ -1540,6 +1572,9 @@ impl Server {
 
     fn switch_space(&mut self, cid: u64, id: Uuid) {
         if let Some(v) = self.clients.get_mut(&cid).and_then(|c| c.view.as_mut()) {
+            if v.space == id {
+                return;
+            }
             v.space = id;
             v.search_side(String::clear);
             v.side_scroll = 0;
@@ -1565,9 +1600,9 @@ impl Server {
             let place = if self.holder(&saved.id).is_some() {
                 space.map(|at| format!("open in {}", name(at)))
             } else if let Some(r) = running.iter().find(|r| r.session_id == saved.id) {
-                Some(match r.kind.as_deref() {
-                    Some("bg") => "running in the background".into(),
-                    _ => "open in another terminal".into(),
+                Some(match r.in_background() {
+                    true => "running in the background".into(),
+                    false => "open in another terminal".into(),
                 })
             } else {
                 space.map(|at| format!("in {}", name(at)))
@@ -1587,7 +1622,7 @@ impl Server {
                     .chain([age])
                     .collect::<Vec<_>>()
                     .join(&dot),
-                cmd: view::Cmd::OpenSaved(saved),
+                cmd: view::Cmd::OpenSaved(vec![saved]),
             }
         };
         let rows = saved.into_iter().map(row).collect();

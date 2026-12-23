@@ -10,6 +10,9 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use alacritty_terminal::event::{Event, EventListener, WindowSize};
 use alacritty_terminal::grid::{Dimensions, Scroll};
+use alacritty_terminal::index::{Boundary, Direction, Line, Point, Side};
+use alacritty_terminal::selection::{Selection, SelectionType};
+use alacritty_terminal::term::search::{Match, RegexSearch};
 use alacritty_terminal::term::{Config as TermConfig, Osc52, Term, TermMode};
 use alacritty_terminal::vte::ansi::{Processor, Rgb};
 use anyhow::Result;
@@ -92,7 +95,10 @@ pub struct Session {
     pub claude_id: Option<String>,
     /// A conversation to start as a copy of.
     pub fork_of: Option<String>,
+    /// A work tree to have Claude make, with its name or empty for one Claude picks.
+    pub worktree: Option<String>,
     pub cwd: PathBuf,
+    pub branch: Option<String>,
     pub name: Option<String>,
     pub auto_name: Option<String>,
     pub status: Status,
@@ -110,6 +116,8 @@ impl Session {
             kind,
             claude_id: None,
             fork_of: None,
+            worktree: None,
+            branch: crate::git::branch(&cwd),
             cwd,
             name: None,
             auto_name: None,
@@ -371,6 +379,43 @@ impl Live {
 
     pub fn scroll(&mut self, scroll: Scroll) {
         self.term.scroll_display(scroll);
+    }
+
+    /// Selects the next place that has `text`, older or newer than the last one
+    /// found, and brings it into view.
+    pub fn find(&mut self, text: &str, last: Option<Match>, older: bool) -> Option<Match> {
+        let escaped: String = text
+            .chars()
+            .flat_map(|c| {
+                let special = c.is_ascii_punctuation();
+                special.then_some('\\').into_iter().chain([c])
+            })
+            .collect();
+        let mut search = RegexSearch::new(&escaped).ok()?;
+        let grid = self.term.grid();
+        let end = Point::new(grid.bottommost_line(), grid.last_column());
+        let (from, direction) = match (last, older) {
+            (None, _) => (end, Direction::Left),
+            (Some(m), true) => (
+                m.start().sub(&self.term, Boundary::None, 1),
+                Direction::Left,
+            ),
+            (Some(m), false) => (m.end().add(&self.term, Boundary::None, 1), Direction::Right),
+        };
+        let found = self
+            .term
+            .search_next(&mut search, from, direction, Side::Left, None)?;
+        let mut selection = Selection::new(SelectionType::Simple, *found.start(), Side::Left);
+        selection.update(*found.end(), Side::Right);
+        self.term.selection = Some(selection);
+        self.term.scroll_to_point(*found.start());
+        Some(found)
+    }
+
+    pub fn last_row(&self) -> String {
+        let grid = self.term.grid();
+        let row = &grid[Line(grid.screen_lines() as i32 - 1)];
+        row.into_iter().map(|cell| cell.c).collect()
     }
 
     pub fn scrolled(&self) -> usize {

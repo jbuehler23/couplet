@@ -23,6 +23,13 @@ fn started(_pid: u32) -> Option<String> {
     None
 }
 
+/// Asks a single process to end.
+pub fn terminate(pid: u32) {
+    if pid > 1 {
+        unsafe { libc::kill(pid as i32, libc::SIGTERM) };
+    }
+}
+
 /// Signals the process group that `pid` leads.
 pub fn signal_group(pid: u32, signal: i32) {
     if pid > 1 {

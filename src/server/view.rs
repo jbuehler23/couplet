@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use alacritty_terminal::term::search::Match;
 use ratatui::layout::Rect;
 use uuid::Uuid;
 
@@ -20,7 +21,10 @@ pub enum Cmd {
     GoTab(usize),
     CloseTab(usize),
     Show(Sid),
-    ShowForced(Sid),
+    /// Ends the Claude process outside cmux that has the conversation, and opens it here.
+    TakeOver(Sid),
+    /// The same, after the person agreed to stop its work.
+    TakeOverNow(Sid),
     Stop(Sid),
     Remove(Sid),
     RenameSession(Sid),
@@ -30,7 +34,7 @@ pub enum Cmd {
     OpenSpace(Uuid),
     RenameSpace(Uuid),
     DeleteSpace(Uuid),
-    OpenSaved(Saved),
+    OpenSaved(Vec<Saved>),
     ToggleStopped,
     StopServer,
     CloseOverlay,
@@ -79,6 +83,8 @@ pub struct List {
     pub at: usize,
     pub scroll: usize,
     pub loading: bool,
+    /// Saved conversations to open together.
+    pub marked: Vec<Saved>,
 }
 
 impl List {
@@ -92,7 +98,26 @@ impl List {
             at: 0,
             scroll: 0,
             loading: false,
+            marked: Vec::new(),
         }
+    }
+
+    /// Marks the chosen conversation, or takes its mark away.
+    pub fn mark(&mut self) {
+        let Some(Cmd::OpenSaved(saved)) = self.chosen().map(|r| &r.cmd) else {
+            return;
+        };
+        for s in saved.clone() {
+            match self.marked.iter().position(|m| m.id == s.id) {
+                Some(i) => drop(self.marked.remove(i)),
+                None => self.marked.push(s),
+            }
+        }
+    }
+
+    pub fn is_marked(&self, row: &Row) -> bool {
+        matches!(&row.cmd, Cmd::OpenSaved(saved)
+            if saved.iter().any(|s| self.marked.iter().any(|m| m.id == s.id)))
     }
 
     pub fn matches(&self) -> Vec<usize> {
@@ -127,6 +152,8 @@ pub enum Purpose {
     RenameSpace(Uuid),
     NewSpace,
     SessionIn,
+    /// In the repository that holds this folder.
+    Worktree(PathBuf),
 }
 
 pub enum Overlay {
@@ -141,6 +168,13 @@ pub enum Overlay {
         yes: Cmd,
         /// The answer pointed at: yes, then no.
         at: usize,
+    },
+    /// Searches what a session has printed.
+    Find {
+        sid: Sid,
+        text: String,
+        /// The place last found.
+        last: Option<Match>,
     },
 }
 
@@ -263,10 +297,11 @@ impl View {
         let side = self.sidebar_shown().then(|| (cols / 4).clamp(28, 44));
         let left = side.map_or(0, |w| w + 1);
         let tabs = 1;
-        let footer = rows.min(1);
+        // The sidebar has the footer in it.
+        let footer = if side.is_some() { 0 } else { rows.min(1) };
         let width = cols.saturating_sub(left);
         Areas {
-            side: side.map(|w| Rect::new(0, 0, w, rows - footer)),
+            side: side.map(|w| Rect::new(0, 0, w, rows)),
             tabs: Rect::new(left, 0, width, tabs.min(rows)),
             body: Rect::new(left, tabs, width, rows.saturating_sub(tabs + footer)),
             footer: Rect::new(0, rows - footer, cols, footer),

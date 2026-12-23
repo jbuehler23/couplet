@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use crossterm::event::Event;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 const MAX_FRAME: usize = 64 << 20;
 
 pub type Rgb = (u8, u8, u8);
@@ -21,6 +21,7 @@ pub enum Target {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Attach {
+    pub pid: u32,
     pub cols: u16,
     pub rows: u16,
     pub cwd: PathBuf,

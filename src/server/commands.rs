@@ -1,13 +1,18 @@
 use std::time::{Duration, Instant};
 
 use alacritty_terminal::grid::Scroll;
+use alacritty_terminal::term::TermMode;
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use uuid::Uuid;
 
 use super::view::{Cmd, List, ListKind, Overlay, Purpose, Row};
 use super::{Msg, Server, ui};
 use crate::actions::Action;
 use crate::claude::{self, Saved};
+use crate::git;
+use crate::keys;
 use crate::layout::{PaneId, neighbor};
+use crate::process;
 use crate::session::{Kind, Session, Sid, Status};
 use crate::space::Tab;
 
@@ -56,8 +61,9 @@ impl Server {
             Cmd::Act(action) => self.act(cid, at, action),
             Cmd::GoTab(tab) => self.go_tab(cid, at, tab),
             Cmd::CloseTab(tab) => self.close_tab(cid, at, tab),
-            Cmd::Show(sid) => self.show(cid, sid, false),
-            Cmd::ShowForced(sid) => self.show(cid, sid, true),
+            Cmd::Show(sid) => self.show(cid, sid),
+            Cmd::TakeOver(sid) => self.take_over(cid, sid, false),
+            Cmd::TakeOverNow(sid) => self.take_over(cid, sid, true),
             Cmd::Stop(sid) => self.end_session(sid),
             Cmd::Remove(sid) => {
                 self.end_session(sid);
@@ -153,7 +159,18 @@ impl Server {
                 };
                 let live = shown.and_then(|sid| self.session_mut(sid)?.live.as_mut());
                 if let Some(live) = live {
-                    live.scroll(scroll);
+                    if live.mode().contains(TermMode::ALT_SCREEN) {
+                        let up = action == Action::ScrollUp;
+                        let code = if up {
+                            KeyCode::PageUp
+                        } else {
+                            KeyCode::PageDown
+                        };
+                        let key = KeyEvent::new(code, KeyModifiers::NONE);
+                        live.write(keys::encode_key(&key, live.mode()));
+                    } else {
+                        live.scroll(scroll);
+                    }
                 }
                 self.keep_prefix(cid);
             }
@@ -195,6 +212,42 @@ impl Server {
             Action::NewSessionIn => {
                 let text = format!("{}/", crate::paths::tilde(&root));
                 self.ask(cid, "New session in folder", text, Purpose::SessionIn);
+            }
+            Action::NewWorktree => {
+                let near = shown.and_then(|sid| self.spaces[at].session(sid));
+                let near = near.map(|s| s.cwd.clone());
+                let repo = near.into_iter().chain([root]).find(|p| git::is_repo(p));
+                match repo {
+                    Some(repo) => {
+                        let title = "New session in a git worktree";
+                        self.ask(cid, title, String::new(), Purpose::Worktree(repo));
+                    }
+                    None => self.toast(cid, "This folder is not in a git repository"),
+                }
+            }
+            Action::Find => {
+                let Some(s) = shown.and_then(|sid| self.session(sid)) else {
+                    return;
+                };
+                let Some(live) = &s.live else { return };
+                if !live.mode().contains(TermMode::ALT_SCREEN) {
+                    let find = Overlay::Find {
+                        sid: s.id,
+                        text: String::new(),
+                        last: None,
+                    };
+                    self.set_overlay(cid, Some(find));
+                } else if s.kind == Kind::Claude {
+                    // Claude keeps the chat itself in full screen and searches it there.
+                    let open = live.last_row().contains("ctrl+o to toggle");
+                    live.write(if open {
+                        b"/".to_vec()
+                    } else {
+                        b"\x0f/".to_vec()
+                    });
+                } else {
+                    self.toast(cid, "A program in full screen has to search by itself");
+                }
             }
             Action::NewShell => {
                 let cwd = shown
@@ -288,7 +341,7 @@ impl Server {
         self.redraw();
     }
 
-    pub(super) fn show(&mut self, cid: u64, sid: Sid, force: bool) {
+    pub(super) fn show(&mut self, cid: u64, sid: Sid) {
         let Some(at) = self.space_of(sid) else { return };
         self.place(at, sid);
         self.focus_panes(cid);
@@ -296,8 +349,60 @@ impl Server {
             .session(sid)
             .is_some_and(|s| s.status.is_live());
         if !live {
-            self.start(sid, force);
+            self.start(sid);
         }
+    }
+
+    fn take_over(&mut self, cid: u64, sid: Sid, sure: bool) {
+        let Some(s) = self.session(sid) else { return };
+        let (title, id) = (
+            s.title().to_string(),
+            s.claude_id.clone().unwrap_or_default(),
+        );
+        if let Some(other) = self.holder(&id) {
+            if let Some(at) = self.space_of(other) {
+                self.switch_space(cid, self.spaces[at].id);
+            }
+            return self.show(cid, other);
+        }
+        let running = claude::running();
+        let Some(r) = running.into_iter().find(|r| r.session_id == id) else {
+            return self.show(cid, sid);
+        };
+        let parents = process::parents();
+        let opened = |pid| process::descends_from(&parents, pid, r.pid);
+        if self.clients.values().any(|c| c.pid.is_some_and(opened)) {
+            let text = "cmux was opened from this chat. Leave, then type /cmux in it";
+            return self.toast(cid, text);
+        }
+        if r.is_occupied() && !sure {
+            let text = format!("Stop {title} and open it here? It is busy outside cmux.");
+            return self.confirm(cid, text, Cmd::TakeOverNow(sid));
+        }
+        match r.job_id.clone().filter(|_| r.in_background()) {
+            Some(job) => self.stop_job(cid, job),
+            None => process::terminate(r.pid),
+        }
+        if let Some(s) = self.session_mut(sid) {
+            s.set_status(Status::Opening);
+        }
+        self.wait_for(sid);
+    }
+
+    /// Ends a background session of Claude Code.
+    fn stop_job(&self, cid: u64, job: String) {
+        let mut command = std::process::Command::new(&self.config.claude[0]);
+        command.args(["stop", &job]).env_clear().envs(&self.env);
+        command.stdin(std::process::Stdio::null());
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let problem = match command.output() {
+                Ok(out) if out.status.success() => return,
+                Ok(_) => format!("claude stop {job} failed"),
+                Err(e) => format!("Cannot run claude stop: {e}"),
+            };
+            let _ = tx.send(Msg::Toast(cid, problem));
+        });
     }
 
     pub(super) fn split_with(&mut self, cid: u64, at: usize, sid: Sid, onto: Option<PaneId>) {
@@ -305,7 +410,7 @@ impl Server {
         if let Some((tab, _)) = space.place_of(sid)
             && tab == space.active
         {
-            return self.show(cid, sid, false);
+            return self.show(cid, sid);
         }
         space.close_pane_of(sid);
         match space.tab_mut() {
@@ -320,7 +425,7 @@ impl Server {
             }
             None => space.tabs.push(Tab::new(Some(sid))),
         }
-        self.show(cid, sid, false);
+        self.show(cid, sid);
     }
 
     /// What happens to a session whose pane closes: work goes on, the rest ends.
@@ -404,10 +509,14 @@ impl Server {
         let mut s = Session::new(Kind::Claude, source.cwd.clone());
         s.auto_name = Some(format!("{} (tangent)", source.title()));
         s.fork_of = Some(id);
+        self.add_session(at, s);
+    }
+
+    fn add_session(&mut self, at: usize, s: Session) {
         let sid = s.id;
         self.spaces[at].sessions.push(s);
         self.place(at, sid);
-        self.start(sid, false);
+        self.start(sid);
     }
 
     fn go_waiting(&mut self, cid: u64, at: usize) {
@@ -425,27 +534,37 @@ impl Server {
                 if space != here {
                     self.switch_space(cid, space);
                 }
-                self.show(cid, sid, false);
+                self.show(cid, sid);
             }
             None => self.toast(cid, "No session is waiting for you"),
         }
     }
 
-    fn open_saved(&mut self, cid: u64, at: usize, saved: Saved) {
-        let sid = self.known(&saved.id).unwrap_or_else(|| {
-            let root = &self.spaces[at].root;
-            let folder = saved.folder.unwrap_or_else(|| root.clone());
-            let mut s = Session::new(Kind::Claude, folder);
-            s.claude_id = Some(saved.id);
-            s.auto_name = Some(saved.title);
-            let sid = s.id;
-            self.spaces[at].sessions.push(s);
-            sid
-        });
-        if let Some(owner) = self.space_of(sid).filter(|owner| *owner != at) {
-            self.switch_space(cid, self.spaces[owner].id);
+    fn open_saved(&mut self, cid: u64, at: usize, saved: Vec<Saved>) {
+        let alone = saved.len() == 1;
+        for chat in saved {
+            let sid = self.known(&chat.id).unwrap_or_else(|| {
+                let root = &self.spaces[at].root;
+                let folder = chat.folder.unwrap_or_else(|| root.clone());
+                let mut s = Session::new(Kind::Claude, folder);
+                s.claude_id = Some(chat.id);
+                s.auto_name = Some(chat.title);
+                let sid = s.id;
+                self.spaces[at].sessions.push(s);
+                sid
+            });
+            let Some(owner) = self.space_of(sid) else {
+                continue;
+            };
+            if alone {
+                self.switch_space(cid, self.spaces[owner].id);
+                self.show(cid, sid);
+            } else {
+                self.place(owner, sid);
+                self.enqueue(sid);
+            }
         }
-        self.show(cid, sid, false);
+        self.focus_panes(cid);
     }
 
     fn session_menu(&mut self, cid: u64, at: usize, sid: Sid) {
@@ -461,7 +580,11 @@ impl Server {
             cmd,
         };
         let mut rows = vec![
-            row(if live { "Open" } else { "Resume" }, Cmd::Show(sid)),
+            match s.status {
+                Status::Elsewhere => row("Close it there and open it here", Cmd::TakeOver(sid)),
+                _ if live => row("Open", Cmd::Show(sid)),
+                _ => row("Resume", Cmd::Show(sid)),
+            },
             row("Open in a split", Cmd::SplitWith(sid)),
             row("Rename", Cmd::RenameSession(sid)),
         ];
@@ -545,6 +668,12 @@ impl Server {
                     self.spaces[i].name = name;
                     self.touch(i);
                 }
+            }
+            Purpose::Worktree(repo) => {
+                let mut s = Session::new(Kind::Claude, repo);
+                s.worktree = Some(name.split_whitespace().collect::<Vec<_>>().join("-"));
+                self.add_session(at, s);
+                self.focus_panes(cid);
             }
             Purpose::NewSpace | Purpose::SessionIn => {
                 let base = self.spaces[at].root.clone();

@@ -41,6 +41,7 @@ Press `ctrl+q`, then a key. The common ones show if you wait a moment, and
 | --- | --- |
 | `a`, `c` | New Claude session, new shell |
 | `f` | New Claude session in another folder |
+| `g` | New Claude session in its own git worktree |
 | `%`, `"` | Split right, split down. `shift` with an arrow splits that way. |
 | arrows | Move between panes |
 | `h`, `l`, `z` | Shrink, grow, zoom the pane |
@@ -48,7 +49,8 @@ Press `ctrl+q`, then a key. The common ones show if you wait a moment, and
 | `x`, `&` | Close the pane, close the tab |
 | `n`, `p`, `1` to `9` | Next tab, previous tab, tab by number |
 | `[`, `]`, `,` | Move the tab left, move it right, rename it |
-| `s` | Resume a saved conversation, from this folder or any other |
+| `s` | Resume saved conversations, from this folder or any other |
+| `/` | Search what the pane has printed |
 | `t` | Tangent: a copy of the conversation in a new tab |
 | `space` | Go to the session that has waited for you longest |
 | `w`, `W` | Open a space, make a new one |
@@ -68,7 +70,8 @@ Selecting text in a shell copies it.
 
 The sidebar groups sessions by what they are doing: needs input, working, done,
 idle, shells, open elsewhere and stopped. A session that ended with an error is
-listed under needs input. The terminal shows a notification when one you cannot
+listed under needs input. A second line says what a session is waiting for, or
+its folder and branch when it works outside the folder of the space. The terminal shows a notification when one you cannot
 see needs input or finishes.
 
 Closing a pane stops an idle session and leaves a working one running in the
@@ -78,10 +81,14 @@ a space never sends a prompt.
 `ctrl+q s` finds every conversation Claude Code has saved, running or not. Those
 of this folder come first, the rest are grouped by folder, and typing searches
 titles and folders. Each opens in the current space and works in its own folder.
+Mark several with `tab` and `enter` opens them all.
 
-A conversation that is open in another terminal is marked in that list and is not
-opened a second time unless you ask for it. Close it there, then press enter in
-its pane.
+A conversation that is open in another terminal or in the background is marked
+in that list. Pressing `enter` in its pane closes it there and opens it here. If
+it is busy, cmux asks first.
+
+`ctrl+q /` searches from the newest line up. Claude Code keeps the chat to itself
+in full-screen mode, so there it opens the search of its transcript.
 
 A chat stays where it is when `/cmux` cannot move it, for example during a turn.
 

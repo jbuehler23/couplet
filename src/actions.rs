@@ -9,6 +9,7 @@ pub enum Action {
     Shrink,
     Grow,
     Zoom,
+    Find,
     ClosePane,
     NextTab,
     PrevTab,
@@ -18,6 +19,7 @@ pub enum Action {
     CloseTab,
     NewSession,
     NewSessionIn,
+    NewWorktree,
     NewShell,
     Tangent,
     SavedSessions,
@@ -141,6 +143,7 @@ pub const ACTIONS: &[Def] = &[
     def(Action::Shrink, "shrink", &["h"], "shrink pane", "Panes"),
     def(Action::Grow, "grow", &["l"], "grow pane", "Panes"),
     def(Action::Zoom, "zoom", &["z"], "zoom pane", "Panes"),
+    def(Action::Find, "find", &["/"], "search in pane", "Panes"),
     def(
         Action::ScrollUp,
         "scroll-up",
@@ -198,6 +201,13 @@ pub const ACTIONS: &[Def] = &[
         "new-session-in",
         &["f"],
         "new session in folder",
+        "Sessions",
+    ),
+    def(
+        Action::NewWorktree,
+        "new-worktree",
+        &["g"],
+        "new session in a git worktree",
         "Sessions",
     ),
     def(

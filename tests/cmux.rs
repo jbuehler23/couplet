@@ -14,9 +14,14 @@ use alacritty_terminal::vte::ansi::Processor;
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
 
 const CHAT: &str = "11111111-1111-4111-8111-111111111111";
+const FAR: &str = "33333333-3333-4333-8333-333333333333";
 
 const FAKE_CLAUDE: &str = r#"#!/bin/bash
 D=$CLAUDE_CONFIG_DIR; args="$*"
+if [ "$1" = stop ]; then
+  echo "$args" >> $D/stops
+  kill $(cat $D/jobs/$2); exit
+fi
 while [ $# -gt 0 ]; do
   case $1 in --resume|--session-id) id=$2; shift;; esac; shift
 done
@@ -29,8 +34,12 @@ if [ -e $D/nested ] && [ -z "$INNER" ]; then
 fi
 trap '[ -e $D/slowend ] && sleep 1.5; rm -f $f; exit 0' TERM HUP
 echo '{"type":"user","message":{"content":"chat"}}' > $D/projects/p/$id.jsonl
-echo "{\"pid\":$$,\"sessionId\":\"$id\",\"cwd\":\"$PWD\",\"startedAt\":$(date +%s)000,\"status\":\"idle\"}" > $f
+echo "{\"pid\":$$,\"sessionId\":\"$id\",\"cwd\":\"$PWD\",\"startedAt\":$(date +%s)000,\"status\":\"${STATUS:-idle}\"$MORE}" > $f
+[ -n "$JOB" ] && mkdir -p $D/jobs && echo $$ > $D/jobs/$JOB
+[ -e $D/long ] && seq -f "line %g" 200 && echo needle.one && seq -f "line %g" 200
+[ -e $D/fullscreen ] && printf '\e[?1049h' && stty raw -echo
 echo "ready ${id:0:4}"
+[ -e $D/fullscreen ] && echo "got $(head -c 2 | od -An -tx1 | xargs)"
 while :; do sleep 0.2; done
 "#;
 
@@ -96,6 +105,38 @@ impl World {
         }
         cmd.cwd(self.dir.join(folder));
         Screen::new(cmd, size)
+    }
+
+    /// A Claude process outside cmux that has the chat open.
+    fn claude_outside(&self, id: &str, env: &[(&str, &str)]) -> std::process::Child {
+        let child = Command::new(self.dir.join("claude.sh"))
+            .args(["--resume", id])
+            .current_dir(self.dir.join("one"))
+            .env_clear()
+            .envs(self.env())
+            .envs(env.iter().copied())
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let record = format!("claude/sessions/{}.json", child.id());
+        let limit = Instant::now() + Duration::from_secs(5);
+        while !std::fs::read_to_string(self.dir.join(&record)).is_ok_and(|t| t.contains('}')) {
+            assert!(Instant::now() < limit);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        child
+    }
+
+    /// Saves a chat with a title that was held in a folder of the test.
+    fn save_titled(&self, id: &str, folder: &str, title: &str) {
+        let folder = self.dir.join(folder).display().to_string();
+        let project = folder.replace(|c: char| !c.is_ascii_alphanumeric(), "-");
+        let project = self.dir.join("claude/projects").join(project);
+        std::fs::create_dir_all(&project).unwrap();
+        let line = format!(
+            "{{\"type\":\"user\",\"cwd\":{folder:?},\"message\":{{\"content\":{title:?}}}}}\n"
+        );
+        std::fs::write(project.join(format!("{id}.jsonl")), line).unwrap();
     }
 
     fn save_chat(&self, id: &str) {
@@ -347,7 +388,7 @@ fn a_program_gets_the_size_of_the_terminal_in_use() {
     s.wait_for("$");
     std::thread::sleep(Duration::from_millis(300));
     s.send("stty size\r");
-    s.wait_for("42 ");
+    s.wait_for("43 ");
 }
 
 #[test]
@@ -537,19 +578,8 @@ fn shift_and_an_arrow_change_the_tab() {
 #[test]
 fn chats_of_other_folders_open_in_their_own_folder() {
     let w = World::new("everywhere");
-    let save = |id: &str, folder: &str, title: &str| {
-        let folder = w.dir.join(folder).display().to_string();
-        let project = folder.replace(|c: char| !c.is_ascii_alphanumeric(), "-");
-        let project = w.dir.join("claude/projects").join(project);
-        std::fs::create_dir_all(&project).unwrap();
-        let line = format!(
-            "{{\"type\":\"user\",\"cwd\":{folder:?},\"message\":{{\"content\":{title:?}}}}}\n"
-        );
-        std::fs::write(project.join(format!("{id}.jsonl")), line).unwrap();
-    };
-    const FAR: &str = "33333333-3333-4333-8333-333333333333";
-    save(CHAT, "one", "near chat");
-    save(FAR, "two", "far chat");
+    w.save_titled(CHAT, "one", "near chat");
+    w.save_titled(FAR, "two", "far chat");
     let record = w.dir.join("claude/sessions/far.json");
     let text = format!(
         "{{\"pid\":{},\"sessionId\":\"{FAR}\",\"cwd\":\"/\",\"status\":\"idle\"}}",
@@ -575,6 +605,9 @@ fn chats_of_other_folders_open_in_their_own_folder() {
     s.send("two far\r");
     s.wait_for("far chat is open outside cmux");
     assert!(w.starts().is_empty());
+    // The test stands in for the chat that cmux was opened from.
+    s.send("\r");
+    s.wait_for("cmux was opened from this");
     std::fs::remove_file(record).unwrap();
     s.wait_for("far chat is stopped");
     s.send("\r");
@@ -584,4 +617,116 @@ fn chats_of_other_folders_open_in_their_own_folder() {
     s.wait_for("$");
     s.send("pwd\r");
     s.wait_for("everywhere/two");
+}
+
+#[test]
+fn a_chat_open_in_another_terminal_moves_here() {
+    let w = World::new("move");
+    w.save_titled(FAR, "two", "far chat");
+    let mut outside = w.claude_outside(FAR, &[]);
+    let s = w.open("one", WIDE, &[]);
+    s.wait_for("ready");
+    s.act("s");
+    s.wait_for("far chat");
+    s.send("far\r");
+    s.wait_for("close it there and open it here");
+    w.starts();
+    s.send("\r");
+    s.wait_for("ready 3333");
+    assert_eq!(w.starts(), [format!("--resume {FAR}")]);
+    assert!(outside.wait().unwrap().success());
+}
+
+#[test]
+fn a_busy_background_chat_moves_here_after_a_question() {
+    let w = World::new("background");
+    w.save_titled(FAR, "two", "far chat");
+    let env = [
+        ("STATUS", "busy"),
+        ("JOB", "abcd"),
+        ("MORE", ",\"kind\":\"bg\",\"jobId\":\"abcd\""),
+    ];
+    let mut outside = w.claude_outside(FAR, &env);
+    let s = w.open("one", WIDE, &[]);
+    s.wait_for("ready");
+    s.act("s");
+    s.wait_for("far chat");
+    s.send("far\r");
+    s.wait_for("close it there and open it here");
+    s.send("\r");
+    s.wait_for("Stop far chat and open it here?");
+    assert!(outside.try_wait().unwrap().is_none());
+    s.send("\r");
+    s.wait_for("ready 3333");
+    assert!(outside.wait().unwrap().success());
+    let stops = std::fs::read_to_string(w.dir.join("claude/stops")).unwrap();
+    assert_eq!(stops, "stop abcd\n");
+}
+
+#[test]
+fn marked_chats_open_together() {
+    let w = World::new("marked");
+    w.save_titled(CHAT, "one", "near chat");
+    w.save_titled(FAR, "two", "far chat");
+    let s = w.open("one", WIDE, &[]);
+    s.wait_for("ready");
+    s.act("s");
+    s.wait_for("far chat");
+    w.starts();
+    s.send("\t\t");
+    s.wait_for("enter to open 2");
+    s.send("\r");
+    s.wait("three sessions", idle(3));
+    let starts = w.starts();
+    for id in [CHAT, FAR] {
+        assert!(starts.contains(&format!("--resume {id}")), "{starts:?}");
+    }
+}
+
+#[test]
+fn a_new_session_gets_its_own_worktree() {
+    let w = World::new("worktree");
+    std::fs::create_dir_all(w.dir.join("two/.git")).unwrap();
+    std::fs::write(w.dir.join("two/.git/HEAD"), "ref: refs/heads/trunk\n").unwrap();
+    let s = w.open("two", WIDE, &[]);
+    s.wait_for("trunk");
+    s.wait_for("ready");
+    w.starts();
+    s.act("g");
+    s.wait_for("New session in a git worktree");
+    s.send("fix login\r");
+    s.wait("two sessions", idle(2));
+    let starts = w.starts();
+    assert!(
+        starts[0].starts_with("--worktree fix-login --session-id "),
+        "{starts:?}"
+    );
+}
+
+#[test]
+fn a_search_finds_what_has_scrolled_away() {
+    let w = World::new("find");
+    w.flag("long");
+    let s = w.open("one", WIDE, &[]);
+    s.wait_for("line 200");
+    assert!(!s.text().contains("needle.one"));
+    s.act("/");
+    s.send("needle.");
+    s.wait_for("needle.one");
+    s.wait_for("enter for older");
+    s.send("x");
+    s.wait_for("not found");
+    s.send("\x1b");
+    s.wait_for("ready");
+    s.wait("no search", |t| !t.contains("not found"));
+}
+
+#[test]
+fn a_full_screen_claude_searches_its_own_chat() {
+    let w = World::new("fullscreen");
+    w.flag("fullscreen");
+    let s = w.open("one", WIDE, &[]);
+    s.wait_for("ready");
+    s.act("/");
+    s.wait_for("got 0f 2f");
 }

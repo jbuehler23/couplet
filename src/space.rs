@@ -69,6 +69,7 @@ pub struct Space {
     pub id: Uuid,
     pub name: String,
     pub root: PathBuf,
+    pub branch: Option<String>,
     pub tabs: Vec<Tab>,
     pub active: usize,
     pub sessions: Vec<Session>,
@@ -83,6 +84,7 @@ impl Space {
         Self {
             id: Uuid::new_v4(),
             name,
+            branch: crate::git::branch(&root),
             root,
             tabs: Vec::new(),
             active: 0,
@@ -225,6 +227,8 @@ struct SavedSession {
     running: bool,
     #[serde(default)]
     fork_of: Option<String>,
+    #[serde(default)]
+    worktree: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -275,6 +279,7 @@ impl Space {
                     since: s.since,
                     running: s.status.is_live() || s.status == Status::Elsewhere || waits(&s.id),
                     fork_of: s.fork_of.clone(),
+                    worktree: s.worktree.clone(),
                 })
                 .collect(),
         }
@@ -298,6 +303,7 @@ impl Space {
                 auto_name: s.auto_name,
                 since: s.since,
                 fork_of: s.fork_of,
+                worktree: s.worktree,
                 ..Session::new(if s.shell { Kind::Shell } else { Kind::Claude }, s.cwd)
             })
             .collect();
@@ -329,6 +335,7 @@ impl Space {
         let space = Self {
             id: saved.id,
             name: saved.name,
+            branch: crate::git::branch(&saved.root),
             root: saved.root,
             active: saved.active.min(tabs.len().saturating_sub(1)),
             tabs,
