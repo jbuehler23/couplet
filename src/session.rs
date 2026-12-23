@@ -11,8 +11,8 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use alacritty_terminal::event::{Event, EventListener, WindowSize};
 use alacritty_terminal::grid::{Dimensions, Scroll};
 use alacritty_terminal::index::{Boundary, Direction, Line, Point, Side};
-use alacritty_terminal::selection::{Selection, SelectionType};
-use alacritty_terminal::term::search::{Match, RegexSearch};
+use alacritty_terminal::selection::{Selection, SelectionRange, SelectionType};
+use alacritty_terminal::term::search::RegexSearch;
 use alacritty_terminal::term::{Config as TermConfig, Osc52, Term, TermMode};
 use alacritty_terminal::vte::ansi::{Processor, Rgb};
 use anyhow::Result;
@@ -216,6 +216,14 @@ pub struct Spawn<'a> {
     pub scrollback: usize,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub enum Search {
+    /// From the newest line, after the text changed.
+    Again,
+    Older,
+    Newer,
+}
+
 impl Live {
     pub fn spawn(id: Sid, spec: Spawn, tx: &SyncSender<Msg>) -> Result<Self> {
         let size = (spec.size.0.max(2), spec.size.1.max(1));
@@ -381,35 +389,56 @@ impl Live {
         self.term.scroll_display(scroll);
     }
 
-    /// Selects the next place that has `text`, older or newer than the last one
-    /// found, and brings it into view.
-    pub fn find(&mut self, text: &str, last: Option<Match>, older: bool) -> Option<Match> {
+    /// Selects a place that has `text` and brings it into view.
+    pub fn find(&mut self, text: &str, search: Search) -> bool {
+        let last = self.found().filter(|_| search != Search::Again);
+        self.term.selection = None;
+        if text.is_empty() {
+            self.scroll(Scroll::Bottom);
+            return false;
+        }
         let escaped: String = text
             .chars()
             .flat_map(|c| {
-                let special = c.is_ascii_punctuation();
+                // Escaped angle brackets stand for the ends of a word.
+                let special = c.is_ascii_punctuation() && c != '<' && c != '>';
                 special.then_some('\\').into_iter().chain([c])
             })
             .collect();
-        let mut search = RegexSearch::new(&escaped).ok()?;
-        let grid = self.term.grid();
-        let end = Point::new(grid.bottommost_line(), grid.last_column());
-        let (from, direction) = match (last, older) {
-            (None, _) => (end, Direction::Left),
-            (Some(m), true) => (
-                m.start().sub(&self.term, Boundary::None, 1),
-                Direction::Left,
-            ),
-            (Some(m), false) => (m.end().add(&self.term, Boundary::None, 1), Direction::Right),
+        let Ok(mut regex) = RegexSearch::new(&escaped) else {
+            return false;
         };
-        let found = self
-            .term
-            .search_next(&mut search, from, direction, Side::Left, None)?;
+        let term = &self.term;
+        let end = Point::new(term.bottommost_line(), term.last_column());
+        let (from, direction) = match last {
+            None => (end, Direction::Left),
+            Some(at) if search == Search::Newer => {
+                (at.end.add(term, Boundary::None, 1), Direction::Right)
+            }
+            Some(at) => (at.start.sub(term, Boundary::None, 1), Direction::Left),
+        };
+        let Some(found) = term.search_next(&mut regex, from, direction, Side::Left, None) else {
+            return false;
+        };
         let mut selection = Selection::new(SelectionType::Simple, *found.start(), Side::Left);
         selection.update(*found.end(), Side::Right);
         self.term.selection = Some(selection);
         self.term.scroll_to_point(*found.start());
-        Some(found)
+        if self.found_on_last_row() {
+            self.scroll(Scroll::Delta(-1));
+        }
+        true
+    }
+
+    fn found(&self) -> Option<SelectionRange> {
+        self.term.selection.as_ref()?.to_range(&self.term)
+    }
+
+    pub fn found_on_last_row(&self) -> bool {
+        self.found().is_some_and(|at| {
+            let row = at.end.line.0 + self.scrolled() as i32;
+            row + 1 >= self.term.screen_lines() as i32
+        })
     }
 
     pub fn last_row(&self) -> String {

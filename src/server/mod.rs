@@ -63,6 +63,8 @@ enum Drag {
 
 struct Client {
     pid: Option<u32>,
+    /// The chat whose terminal the client runs in.
+    from_chat: Option<String>,
     out: Sender<Vec<u8>>,
     unsent: Arc<AtomicUsize>,
     view: Option<View>,
@@ -415,6 +417,7 @@ impl Server {
             Msg::Accepted(stream) => self.accept(stream),
             Msg::From(cid, msg) => self.on_message(cid, msg),
             Msg::Gone(cid) => {
+                self.end_find(cid);
                 self.clients.remove(&cid);
                 self.layout_changed = true;
             }
@@ -463,6 +466,7 @@ impl Server {
             Client {
                 out,
                 pid: None,
+                from_chat: None,
                 unsent: Arc::default(),
                 view: None,
                 drawn: None,
@@ -617,6 +621,8 @@ impl Server {
             return;
         };
         c.pid = Some(a.pid);
+        let chat = a.env.iter().find(|(k, _)| k == "CLAUDE_CODE_SESSION_ID");
+        c.from_chat = chat.map(|(_, id)| id.clone());
         c.takes_back = a.takes_back;
         c.adopted = a.adopt.clone();
         c.truecolor = a.truecolor;
@@ -873,8 +879,10 @@ impl Server {
                         argv.extend(["--resume".into(), from, "--fork-session".into()]);
                     }
                     if let Some(name) = s.worktree.clone() {
-                        argv.push("--worktree".into());
-                        argv.extend(Some(name).filter(|n| !n.is_empty()));
+                        argv.push(match name.as_str() {
+                            "" => "--worktree".into(),
+                            _ => format!("--worktree={name}"),
+                        });
                     }
                     argv.extend(["--session-id".into(), id]);
                 }
@@ -1415,6 +1423,7 @@ impl Server {
             .sessions()
             .filter(|s| s.status == Status::NeedsYou)
             .count();
+        self.end_stray_finds();
         for c in self.clients.values_mut() {
             if !c.dirty || !c.can_draw() {
                 continue;
@@ -1503,6 +1512,7 @@ impl Server {
     }
 
     fn bye(&mut self, cid: u64, take_back: Option<String>) {
+        self.end_find(cid);
         let running = self
             .sessions()
             .filter(|s| s.live.as_ref().is_some_and(|l| l.exited.is_none()))

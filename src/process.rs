@@ -23,6 +23,30 @@ fn started(_pid: u32) -> Option<String> {
     None
 }
 
+/// Whether `pid` is surely the Claude process that started at `start`. Where start
+/// times cannot be compared, its command has to be Claude's.
+pub fn is_claude(pid: u32, start: Option<&str>) -> bool {
+    match (start, started(pid)) {
+        (Some(want), Some(is)) => want == is,
+        _ => command(pid).is_some_and(|c| c.contains("claude")),
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn command(pid: u32) -> Option<String> {
+    let text = std::fs::read(format!("/proc/{pid}/cmdline")).ok()?;
+    Some(String::from_utf8_lossy(&text).replace('\0', " "))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn command(pid: u32) -> Option<String> {
+    let out = std::process::Command::new("ps")
+        .args(["-o", "command=", "-p", &pid.to_string()])
+        .output()
+        .ok()?;
+    Some(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
 /// Asks a single process to end.
 pub fn terminate(pid: u32) {
     if pid > 1 {

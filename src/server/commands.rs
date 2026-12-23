@@ -45,8 +45,17 @@ impl Server {
         );
     }
 
-    fn confirm(&mut self, cid: u64, text: String, yes: Cmd) {
-        self.set_overlay(cid, Some(Overlay::Confirm { text, yes, at: 0 }));
+    fn confirm(&mut self, cid: u64, text: String, about: &str, yes: Cmd) {
+        let about = about.into();
+        self.set_overlay(
+            cid,
+            Some(Overlay::Confirm {
+                text,
+                about,
+                yes,
+                at: 0,
+            }),
+        );
     }
 
     pub(super) fn run(&mut self, cid: u64, cmd: Cmd) {
@@ -234,12 +243,12 @@ impl Server {
                     let find = Overlay::Find {
                         sid: s.id,
                         text: String::new(),
-                        last: None,
+                        found: false,
                     };
                     self.set_overlay(cid, Some(find));
                 } else if s.kind == Kind::Claude {
                     // Claude keeps the chat itself in full screen and searches it there.
-                    let open = live.last_row().contains("ctrl+o to toggle");
+                    let open = live.last_row().contains("Showing detailed transcript");
                     live.write(if open {
                         b"/".to_vec()
                     } else {
@@ -314,7 +323,7 @@ impl Server {
             Action::Quit => {
                 let n = self.sessions().filter(|s| s.status.is_live()).count();
                 let text = format!("Stop {n} running sessions and quit cmux?");
-                self.confirm(cid, text, Cmd::StopServer);
+                self.confirm(cid, text, "", Cmd::StopServer);
             }
         }
         self.touch(at);
@@ -365,23 +374,44 @@ impl Server {
             }
             return self.show(cid, other);
         }
-        let running = claude::running();
-        let Some(r) = running.into_iter().find(|r| r.session_id == id) else {
+        let mut outside = claude::running();
+        outside.retain(|r| r.session_id == id);
+        if outside.is_empty() {
             return self.show(cid, sid);
-        };
+        }
         let parents = process::parents();
-        let opened = |pid| process::descends_from(&parents, pid, r.pid);
-        if self.clients.values().any(|c| c.pid.is_some_and(opened)) {
+        let around = |c: &super::Client, r: &claude::Running| {
+            c.pid
+                .is_some_and(|pid| process::descends_from(&parents, pid, r.pid))
+                || r.in_background() && c.from_chat.as_ref() == Some(&r.session_id)
+        };
+        if self
+            .clients
+            .values()
+            .any(|c| outside.iter().any(|r| around(c, r)))
+        {
             let text = "cmux was opened from this chat. Leave, then type /cmux in it";
             return self.toast(cid, text);
         }
-        if r.is_occupied() && !sure {
-            let text = format!("Stop {title} and open it here? It is busy outside cmux.");
-            return self.confirm(cid, text, Cmd::TakeOverNow(sid));
+        let known = |r: &claude::Running| process::is_claude(r.pid, r.proc_start.as_deref());
+        if !outside.iter().all(known) {
+            let text = "cmux cannot tell which process has this chat. Close it there first";
+            return self.toast(cid, text);
         }
-        match r.job_id.clone().filter(|_| r.in_background()) {
-            Some(job) => self.stop_job(cid, job),
-            None => process::terminate(r.pid),
+        if !sure && outside.iter().any(|r| r.is_occupied()) {
+            let overlay = Overlay::Confirm {
+                text: "Stop this session and open it here?".into(),
+                about: format!("It is busy outside cmux: {title}"),
+                yes: Cmd::TakeOverNow(sid),
+                at: 1,
+            };
+            return self.set_overlay(cid, Some(overlay));
+        }
+        for r in outside {
+            match r.job_id.clone().filter(|_| r.in_background()) {
+                Some(job) => self.stop_job(cid, job),
+                None => process::terminate(r.pid),
+            }
         }
         if let Some(s) = self.session_mut(sid) {
             s.set_status(Status::Opening);
@@ -391,7 +421,14 @@ impl Server {
 
     /// Ends a background session of Claude Code.
     fn stop_job(&self, cid: u64, job: String) {
-        let mut command = std::process::Command::new(&self.config.claude[0]);
+        // The setting may name a program that only starts Claude, such as npx.
+        let own = &self.config.claude[0];
+        let program = if own.contains("claude") {
+            own
+        } else {
+            "claude"
+        };
+        let mut command = std::process::Command::new(program);
         command.args(["stop", &job]).env_clear().envs(&self.env);
         command.stdin(std::process::Stdio::null());
         let tx = self.tx.clone();
@@ -468,8 +505,8 @@ impl Server {
         };
         if let Some(sid) = sid {
             if !sure && let Some(name) = self.busy_shell(at, sid) {
-                let text = format!("{name} is still running. Close the shell?");
-                return self.confirm(cid, text, Cmd::Remove(sid));
+                let about = format!("{name} is still running.");
+                return self.confirm(cid, "Close the shell?".into(), &about, Cmd::Remove(sid));
             }
             self.let_go(sid);
         }
@@ -542,6 +579,8 @@ impl Server {
 
     fn open_saved(&mut self, cid: u64, at: usize, saved: Vec<Saved>) {
         let alone = saved.len() == 1;
+        let running = if alone { Vec::new() } else { claude::running() };
+        let mut away = 0;
         for chat in saved {
             let sid = self.known(&chat.id).unwrap_or_else(|| {
                 let root = &self.spaces[at].root;
@@ -560,9 +599,23 @@ impl Server {
                 self.switch_space(cid, self.spaces[owner].id);
                 self.show(cid, sid);
             } else {
+                away += usize::from(owner != at);
                 self.place(owner, sid);
-                self.enqueue(sid);
+                let Some(s) = self.session_mut(sid) else {
+                    continue;
+                };
+                let outside = |r: &claude::Running| Some(&r.session_id) == s.claude_id.as_ref();
+                if s.status.is_live() {
+                } else if running.iter().any(outside) {
+                    s.set_status(Status::Elsewhere);
+                } else {
+                    s.live = None;
+                    self.enqueue(sid);
+                }
             }
+        }
+        if away > 0 {
+            self.toast(cid, format!("{away} of them opened in another space"));
         }
         self.focus_panes(cid);
     }
@@ -628,11 +681,9 @@ impl Server {
 
     pub(super) fn ask_delete(&mut self, cid: u64, id: Uuid) {
         if let Some(at) = self.space_at(id) {
-            let text = format!(
-                "Delete the space {}? Its conversations are kept.",
-                self.spaces[at].name
-            );
-            self.confirm(cid, text, Cmd::DeleteSpace(id));
+            let text = format!("Delete the space {}?", self.spaces[at].name);
+            let about = "Its conversations are kept.";
+            self.confirm(cid, text, about, Cmd::DeleteSpace(id));
         }
     }
 

@@ -1,7 +1,6 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use alacritty_terminal::term::search::Match;
 use ratatui::layout::Rect;
 use uuid::Uuid;
 
@@ -165,6 +164,7 @@ pub enum Overlay {
     },
     Confirm {
         text: String,
+        about: String,
         yes: Cmd,
         /// The answer pointed at: yes, then no.
         at: usize,
@@ -173,8 +173,7 @@ pub enum Overlay {
     Find {
         sid: Sid,
         text: String,
-        /// The place last found.
-        last: Option<Match>,
+        found: bool,
     },
 }
 

@@ -14,17 +14,9 @@ use super::{Drag, Server};
 use crate::actions::Action;
 use crate::keys::{self, Chord};
 use crate::layout::Axis;
-use crate::session::{Live, Sid, Status};
+use crate::session::{Live, Search, Sid, Status};
 
 const WHEEL: i32 = 3;
-
-#[derive(Clone, Copy, PartialEq)]
-enum Search {
-    /// From the newest line, after the text changed.
-    Again,
-    Older,
-    Newer,
-}
 
 impl Server {
     pub(super) fn input(&mut self, cid: u64, event: Event) {
@@ -476,30 +468,45 @@ impl Server {
 
     fn find(&mut self, cid: u64, search: Search) {
         let view = self.clients.get(&cid).and_then(|c| c.view.as_ref());
-        let Some(Overlay::Find { sid, text, last }) = view.and_then(|v| v.overlay.as_ref()) else {
+        let Some(Overlay::Find { sid, text, .. }) = view.and_then(|v| v.overlay.as_ref()) else {
             return;
         };
         let (sid, text) = (*sid, text.clone());
-        let last = last.clone().filter(|_| search != Search::Again);
         let live = self.session_mut(sid).and_then(|s| s.live.as_mut());
-        let found = live.and_then(|live| {
-            live.term.selection = None;
-            if text.is_empty() {
-                live.scroll(Scroll::Bottom);
-                return None;
-            }
-            live.find(&text, last, search != Search::Newer)
-        });
+        let hit = live.is_some_and(|live| live.find(&text, search));
         let view = self.clients.get_mut(&cid).and_then(|c| c.view.as_mut());
-        if let Some(Overlay::Find { last, .. }) = view.and_then(|v| v.overlay.as_mut()) {
-            *last = found;
+        if let Some(Overlay::Find { found, .. }) = view.and_then(|v| v.overlay.as_mut()) {
+            *found = hit;
         }
         self.redraw();
     }
 
-    fn end_find(&mut self, cid: u64) {
+    /// Ends searches in sessions their client no longer shows.
+    pub(super) fn end_stray_finds(&mut self) {
+        let stray: Vec<u64> = self
+            .clients
+            .iter()
+            .filter(|(_, c)| {
+                let Some(v) = &c.view else { return false };
+                let Some(Overlay::Find { sid, .. }) = &v.overlay else {
+                    return false;
+                };
+                let shown = self
+                    .space_at(v.space)
+                    .is_some_and(|at| self.on_screen(at, *sid));
+                !shown || self.session(*sid).is_none_or(|s| s.live.is_none())
+            })
+            .map(|(cid, _)| *cid)
+            .collect();
+        for cid in stray {
+            self.end_find(cid);
+        }
+    }
+
+    pub(super) fn end_find(&mut self, cid: u64) {
         let view = self.clients.get_mut(&cid).and_then(|c| c.view.as_mut());
-        let overlay = view.and_then(|v| v.overlay.take());
+        let find = |o: &mut Overlay| matches!(o, Overlay::Find { .. });
+        let overlay = view.and_then(|v| v.overlay.take_if(find));
         if let Some(Overlay::Find { sid, .. }) = overlay
             && let Some(live) = self.session_mut(sid).and_then(|s| s.live.as_mut())
         {

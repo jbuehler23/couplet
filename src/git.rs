@@ -24,6 +24,8 @@ pub fn branch(folder: &Path) -> Option<String> {
     let head = std::fs::read_to_string(git_dir(folder)?.join("HEAD")).ok()?;
     let head = head.trim();
     let name = match head.strip_prefix("ref: ") {
+        // Repositories with another way to store branches leave this name here.
+        Some("refs/heads/.invalid") => return None,
         Some(name) => name.strip_prefix("refs/heads/").unwrap_or(name),
         None => head.get(..7)?,
     };

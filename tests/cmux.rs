@@ -654,13 +654,38 @@ fn a_busy_background_chat_moves_here_after_a_question() {
     s.send("far\r");
     s.wait_for("close it there and open it here");
     s.send("\r");
-    s.wait_for("Stop far chat and open it here?");
+    s.wait_for("Stop this session and open it here?");
     assert!(outside.try_wait().unwrap().is_none());
-    s.send("\r");
+    s.send("\x1b[A\r");
     s.wait_for("ready 3333");
     assert!(outside.wait().unwrap().success());
     let stops = std::fs::read_to_string(w.dir.join("claude/stops")).unwrap();
     assert_eq!(stops, "stop abcd\n");
+}
+
+#[test]
+fn a_chat_open_twice_outside_moves_here_once_both_may_end() {
+    let w = World::new("twice");
+    w.save_titled(FAR, "two", "Is it far? Yes");
+    let mut quiet = w.claude_outside(FAR, &[]);
+    let mut busy = w.claude_outside(FAR, &[("STATUS", "busy")]);
+    let s = w.open("one", WIDE, &[]);
+    s.wait_for("ready");
+    s.act("s");
+    s.wait_for("Is it far");
+    s.send("far\r");
+    s.wait_for("close it there and open it here");
+    s.send("\r");
+    s.wait_for("Stop this session and open it here?");
+    s.wait_for("It is busy outside cmux: Is it far? Yes");
+    s.send("\r");
+    s.wait("no question", |t| !t.contains("Stop this session"));
+    assert!(quiet.try_wait().unwrap().is_none());
+    s.send("\r");
+    s.wait_for("Stop this session and open it here?");
+    s.send("1\r");
+    s.wait_for("ready 3333");
+    assert!(quiet.wait().unwrap().success() && busy.wait().unwrap().success());
 }
 
 #[test]
@@ -698,7 +723,7 @@ fn a_new_session_gets_its_own_worktree() {
     s.wait("two sessions", idle(2));
     let starts = w.starts();
     assert!(
-        starts[0].starts_with("--worktree fix-login --session-id "),
+        starts[0].starts_with("--worktree=fix-login --session-id "),
         "{starts:?}"
     );
 }
@@ -729,4 +754,41 @@ fn a_full_screen_claude_searches_its_own_chat() {
     s.wait_for("ready");
     s.act("/");
     s.wait_for("got 0f 2f");
+}
+
+#[test]
+fn a_search_ends_with_the_shell_it_looks_through() {
+    let w = World::new("findend");
+    let s = w.open("one", WIDE, &[]);
+    s.wait_for("ready");
+    s.act("c");
+    s.wait_for("$");
+    s.send("sleep 1; exit\r");
+    s.act("/");
+    s.wait_for("esc to close");
+    s.wait("no search", |t| !t.contains("esc to close"));
+    s.wait_for("ready");
+    s.act("c");
+    s.wait_for("$");
+    s.send("echo a$((1+1))b\r");
+    s.wait_for("a2b");
+}
+
+#[test]
+fn a_search_steps_through_what_it_finds() {
+    let w = World::new("steps");
+    let s = w.open("one", WIDE, &[]);
+    s.wait_for("ready");
+    s.act("c");
+    s.wait_for("$");
+    s.send("seq -f '<%g>' 1 200; seq 300 400\r");
+    s.wait_for("400");
+    s.act("/");
+    s.send("<5");
+    s.wait_for("<59>");
+    s.send("\r\r\r\r\r\r\r\r\r\r");
+    s.wait_for("<5>");
+    assert!(!s.text().contains("<59>"));
+    s.send("\x1b[B");
+    s.wait_for("<50>");
 }

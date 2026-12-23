@@ -109,7 +109,25 @@ fn waiting_text(n: usize, place: &str) -> Option<String> {
 /// Breaks text into lines of at most `max` columns, between words where it can.
 fn wrap(text: &str, max: u16) -> Vec<String> {
     let mut lines = vec![String::new()];
-    for word in text.split_whitespace() {
+    for mut word in text.split_whitespace() {
+        // A word that is too long for any line starts on its own and is cut.
+        while width(word) > max.max(1) {
+            if lines.last().is_some_and(|l| !l.is_empty()) {
+                lines.push(String::new());
+            }
+            let mut used = 0;
+            let ends = word.char_indices().map(|(i, c)| {
+                used += width(c.encode_utf8(&mut [0; 4]));
+                (used, i + c.len_utf8())
+            });
+            let ends: Vec<(u16, usize)> = ends.collect();
+            let last = ends.iter().take_while(|(used, _)| *used <= max).last();
+            let cut = last.unwrap_or(&ends[0]).1;
+            let (start, rest) = word.split_at(cut);
+            lines.last_mut().expect("one line").push_str(start);
+            lines.push(String::new());
+            word = rest;
+        }
         let line = lines.last_mut().expect("one line");
         if line.is_empty() {
             line.push_str(word);
@@ -201,7 +219,7 @@ pub fn draw(scene: &Scene, view: &mut View) -> Frame {
     if view.menu {
         p.commands(view);
     }
-    if let Some(Overlay::Find { sid, text, last }) = &view.overlay {
+    if let Some(Overlay::Find { sid, text, found }) = &view.overlay {
         let pane = p.hits.iter().rev().find_map(|(_, h)| match h {
             Hit::Pane(pane, area) => {
                 let shown = scene.space.tab()?.panes.get(pane)?;
@@ -210,7 +228,9 @@ pub fn draw(scene: &Scene, view: &mut View) -> Frame {
             _ => None,
         });
         if let Some(area) = pane {
-            p.find(area, text, last.is_some());
+            let live = scene.space.session(*sid).and_then(|s| s.live.as_ref());
+            let covered = live.is_some_and(|l| l.found_on_last_row());
+            p.find(area, text, *found, covered);
         }
     } else if let Some(overlay) = &mut view.overlay {
         p.overlay(overlay);
@@ -838,6 +858,19 @@ impl Painter<'_> {
         });
         let mut y = area.bottom() - 1 - u16::from(raised);
         self.key_hints(view, x, y, x + w, false);
+        let config = self.scene.config;
+        if let Some(key) = config.key_for(Action::Leave)
+            && !view.prefix
+            && area.height > 12
+        {
+            // It gets a row of its own where both do not fit on one.
+            let text = format!("{} {key} to leave", config.prefix);
+            let both = width(&format!("{} for commands", config.prefix)) + 3 + width(&text);
+            if both > w {
+                y -= 1;
+                self.hints(x, y, x + w, false, [(text, Cmd::Act(Action::Leave))]);
+            }
+        }
         let here = space.sessions.iter();
         let here = here.filter(|s| s.status == Status::NeedsYou).count();
         let others = self.scene.waiting.saturating_sub(here);
@@ -933,30 +966,27 @@ impl Painter<'_> {
         r
     }
 
-    /// The search of a pane, over its last line.
-    fn find(&mut self, area: Rect, text: &str, found: bool) {
+    /// The search of a pane, over its last line, or its first when the last is
+    /// what the search has found.
+    fn find(&mut self, area: Rect, text: &str, found: bool, covered: bool) {
         if area.height == 0 || area.width < 8 {
             return;
         }
-        let y = area.bottom() - 1;
+        let y = if covered { area.y } else { area.bottom() - 1 };
         self.f
             .fill(Rect::new(area.x, y, area.width, 1), Style::new());
         let (x, w) = (area.x + 2, area.width - 4);
         self.search(x, y, w, last_columns(text, w - 3), true);
-        let state = match (text.is_empty(), found) {
-            (true, _) => "",
-            (_, true) => "enter for older ",
-            (_, false) => "not found ",
+        let hint = match found {
+            _ if text.is_empty() => vec!["esc to close"],
+            true => vec!["enter for older", "down for newer", "esc to close"],
+            false => vec!["not found", "esc to close"],
         };
-        let dot = if state.is_empty() { "" } else { glyphs::MIDDOT };
-        let down = if found { "down for newer " } else { "" };
-        let more = if found { glyphs::MIDDOT } else { "" };
-        let hint = [state, dot, " ", down, more, " esc to close"].concat();
-        let hint = hint.trim();
+        let hint = hint.join(&format!(" {} ", glyphs::MIDDOT));
         let used = x + 3 + width(text).max(14);
-        let at = area.right().saturating_sub(width(hint) + 2);
+        let at = area.right().saturating_sub(width(&hint) + 2);
         if at > used {
-            self.f.text(at, y, width(hint), hint, self.theme.faint);
+            self.f.text(at, y, width(&hint), &hint, self.theme.faint);
         }
     }
 
@@ -999,11 +1029,12 @@ impl Painter<'_> {
                     self.panel_hint(r, hint, "");
                 }
             }
-            Overlay::Confirm { text, yes, at } => {
-                let (title, about) = match text.split_once("? ") {
-                    Some((title, about)) => (format!("{title}?"), about),
-                    None => (text.clone(), ""),
-                };
+            Overlay::Confirm {
+                text: title,
+                about,
+                yes,
+                at,
+            } => {
                 let full = 8 + u16::from(!about.is_empty());
                 let tight = self.f.area().height < full;
                 let r = self.panel(if tight { 4 } else { full });
@@ -1011,7 +1042,7 @@ impl Painter<'_> {
                     return;
                 }
                 let (x, w) = (r.x + 2, r.width - 4);
-                self.f.text(x, r.y + 1, w, &title, bold());
+                self.f.text(x, r.y + 1, w, title, bold());
                 if !tight {
                     self.f.text(x, r.y + 2, w, about, self.theme.faint);
                     self.panel_hint(r, "enter to confirm", "");
@@ -1214,7 +1245,9 @@ fn detail(space: &Space, s: &Session) -> Option<String> {
     let folder = folder.replace(".claude/worktrees/", "");
     let folder = crate::paths::plain(&folder);
     Some(match &s.branch {
-        Some(b) if !b.ends_with(&folder) => format!("{folder} {} {b}", glyphs::MIDDOT),
+        Some(b) if s.status.is_live() && !b.ends_with(&folder) => {
+            format!("{folder} {} {b}", glyphs::MIDDOT)
+        }
         _ => folder,
     })
 }
@@ -1367,9 +1400,23 @@ mod tests {
         assert!(text.contains("login \u{b7} trunk"), "{text}");
     }
 
+    #[test]
+    fn a_long_word_goes_over_more_lines() {
+        assert_eq!(
+            wrap("no /a/long/path here", 6),
+            ["no", "/a/lon", "g/path", "here"]
+        );
+        assert_eq!(
+            wrap("\u{6d77}\u{6d77}\u{6d77}", 5),
+            ["\u{6d77}\u{6d77}", "\u{6d77}"]
+        );
+        assert_eq!(wrap("\u{6d77}", 1), ["\u{6d77}", ""]);
+    }
+
     fn question() -> Overlay {
         Overlay::Confirm {
-            text: "Delete the space work? Its conversations are kept.".into(),
+            text: "Delete the space work?".into(),
+            about: "Its conversations are kept.".into(),
             yes: Cmd::StopServer,
             at: 0,
         }
