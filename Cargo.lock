@@ -213,26 +213,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
 
 [[package]]
-name = "claude-mux"
-version = "0.1.0"
-dependencies = [
- "alacritty_terminal",
- "anyhow",
- "clap",
- "crossterm",
- "libc",
- "portable-pty",
- "postcard",
- "ratatui",
- "serde",
- "serde_json",
- "signal-hook 0.4.6",
- "toml",
- "unicode-width",
- "uuid",
-]
-
-[[package]]
 name = "cobs"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -277,6 +257,26 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "633458d4ef8c78b72454de2d54fd6ab2e60f9e02be22f3c6104cdc8a4e0fceb9"
 dependencies = [
  "unicode-segmentation",
+]
+
+[[package]]
+name = "couplet"
+version = "0.1.0"
+dependencies = [
+ "alacritty_terminal",
+ "anyhow",
+ "clap",
+ "crossterm",
+ "libc",
+ "portable-pty",
+ "postcard",
+ "ratatui",
+ "serde",
+ "serde_json",
+ "signal-hook 0.4.6",
+ "toml",
+ "unicode-width",
+ "uuid",
 ]
 
 [[package]]

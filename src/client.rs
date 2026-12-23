@@ -36,7 +36,9 @@ pub fn connect(start: bool) -> Result<Option<UnixStream>> {
     proto::send(&mut stream, &ToServer::Hello(proto::VERSION))?;
     match proto::recv(&mut stream) {
         Ok(ToClient::Hello(proto::VERSION)) => Ok(Some(stream)),
-        _ => bail!("the running cmux server is another version, run `cmux stop` and try again"),
+        _ => {
+            bail!("the running Couplet server is another version, run `couplet stop` and try again")
+        }
     }
 }
 
@@ -52,7 +54,7 @@ fn dial(start: bool) -> Result<Option<UnixStream>> {
         while stream.is_none() {
             if Instant::now() > limit {
                 let log = crate::paths::state().join("server.log");
-                bail!("the cmux server did not start, see {}", log.display());
+                bail!("the Couplet server did not start, see {}", log.display());
             }
             std::thread::sleep(Duration::from_millis(20));
             stream = UnixStream::connect(&path).ok();
@@ -69,7 +71,7 @@ pub fn stop() -> Result<Option<String>> {
     proto::send(&mut stream, &ToServer::Ask(Request::Stop))?;
     let said = match proto::recv(&mut stream) {
         Ok(ToClient::Done(Ok(text))) => text,
-        _ => "Stopped the cmux server.".into(),
+        _ => "Stopped the Couplet server.".into(),
     };
     let _ = std::io::copy(&mut stream, &mut std::io::sink());
     Ok(Some(said))
@@ -100,7 +102,7 @@ fn spawn_server() -> Result<()> {
             Ok(())
         });
     }
-    cmd.spawn().context("cannot start the cmux server")?;
+    cmd.spawn().context("cannot start the Couplet server")?;
     Ok(())
 }
 
@@ -129,7 +131,7 @@ fn restore() {
 
 pub fn attach(target: Target, adopt: Option<String>, takes_back: bool) -> Result<Bye> {
     if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
-        bail!("cmux needs a terminal");
+        bail!("Couplet needs a terminal");
     }
     let mut stream = connect(true)?.context("no server")?;
     let cwd = std::env::current_dir()?;
@@ -213,7 +215,7 @@ fn relay(
             }
             Ok(ToClient::Bye(bye)) => return Ok(bye),
             Ok(_) => {}
-            Err(_) => bail!("lost the cmux server, run `cmux` to reopen your sessions"),
+            Err(_) => bail!("lost the Couplet server, run `couplet` to reopen your sessions"),
         }
     }
 }

@@ -69,9 +69,12 @@ impl World {
             ("HOME", at("")),
             ("TERM", "xterm-256color".into()),
             ("CLAUDE_CONFIG_DIR", at("claude")),
-            ("CMUX_STATE_DIR", at("state")),
-            ("CMUX_RUNTIME_DIR", format!("/tmp/cmux-test-{}", self.tag())),
-            ("CMUX_CONFIG", at("config.toml")),
+            ("COUPLET_STATE_DIR", at("state")),
+            (
+                "COUPLET_RUNTIME_DIR",
+                format!("/tmp/couplet-test-{}", self.tag()),
+            ),
+            ("COUPLET_CONFIG", at("config.toml")),
         ]
     }
 
@@ -82,7 +85,7 @@ impl World {
     }
 
     fn run(&self, args: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_cmux"))
+        Command::new(env!("CARGO_BIN_EXE_couplet"))
             .args(args)
             .env_clear()
             .envs(self.env())
@@ -97,7 +100,7 @@ impl World {
     }
 
     fn open(&self, folder: &str, size: (u16, u16), args: &[&str]) -> Screen {
-        let mut cmd = CommandBuilder::new(env!("CARGO_BIN_EXE_cmux"));
+        let mut cmd = CommandBuilder::new(env!("CARGO_BIN_EXE_couplet"));
         cmd.args(args);
         cmd.env_clear();
         for (k, v) in self.env() {
@@ -107,7 +110,7 @@ impl World {
         Screen::new(cmd, size)
     }
 
-    /// A Claude process outside cmux that has the chat open.
+    /// A Claude process outside Couplet that has the chat open.
     fn claude_outside(&self, id: &str, env: &[(&str, &str)]) -> std::process::Child {
         let child = Command::new(self.dir.join("claude.sh"))
             .args(["--resume", id])
@@ -165,7 +168,7 @@ impl World {
 impl Drop for World {
     fn drop(&mut self) {
         self.run(&["stop"]);
-        let _ = std::fs::remove_dir_all(format!("/tmp/cmux-test-{}", self.tag()));
+        let _ = std::fs::remove_dir_all(format!("/tmp/couplet-test-{}", self.tag()));
         if !std::thread::panicking() {
             let _ = std::fs::remove_dir_all(&self.dir);
         }
@@ -186,7 +189,7 @@ impl Dimensions for Size {
     }
 }
 
-/// A terminal with cmux in it.
+/// A terminal with Couplet in it.
 struct Screen {
     term: Arc<Mutex<Term<VoidListener>>>,
     writer: Arc<Mutex<Box<dyn Write + Send>>>,
@@ -271,7 +274,7 @@ impl Screen {
         std::thread::sleep(Duration::from_millis(150));
     }
 
-    /// Waits until cmux has ended by itself.
+    /// Waits until Couplet has ended by itself.
     fn ended(mut self) -> bool {
         let limit = Instant::now() + Duration::from_secs(10);
         while Instant::now() < limit {
@@ -316,7 +319,7 @@ fn a_space_reopens_with_its_layout_and_conversations() {
         .collect();
     assert_eq!(
         w.say(&["stop"]),
-        "Stopped 2 sessions. `cmux` opens them again."
+        "Stopped 2 sessions. `couplet` opens them again."
     );
     assert!(s.ended());
 
@@ -497,10 +500,13 @@ fn a_space_can_be_deleted_while_someone_leaves_it() {
 fn a_server_of_another_version_can_be_stopped() {
     let w = World::new("version");
     let env = w.env();
-    let run = env.iter().find(|(k, _)| *k == "CMUX_RUNTIME_DIR").unwrap();
+    let run = env
+        .iter()
+        .find(|(k, _)| *k == "COUPLET_RUNTIME_DIR")
+        .unwrap();
     std::fs::create_dir_all(&run.1).unwrap();
     std::fs::set_permissions(&run.1, PermissionsExt::from_mode(0o700)).unwrap();
-    let socket = PathBuf::from(&run.1).join("cmux.sock");
+    let socket = PathBuf::from(&run.1).join("couplet.sock");
     let server = std::os::unix::net::UnixListener::bind(&socket).unwrap();
     let served = std::thread::spawn(move || {
         let (mut stream, _) = server.accept().unwrap();
@@ -509,7 +515,7 @@ fn a_server_of_another_version_can_be_stopped() {
         stream.write_all(&[2, 0, 0, 0, 99, 99]).unwrap();
         asked
     });
-    assert_eq!(w.say(&["stop"]), "Stopped the cmux server.");
+    assert_eq!(w.say(&["stop"]), "Stopped the Couplet server.");
     assert_eq!(served.join().unwrap(), [2, 0, 0, 0, 3, 1]);
     std::fs::remove_file(socket).unwrap();
 }
@@ -603,11 +609,11 @@ fn chats_of_other_folders_open_in_their_own_folder() {
 
     w.starts();
     s.send("two far\r");
-    s.wait_for("far chat is open outside cmux");
+    s.wait_for("far chat is open outside Couplet");
     assert!(w.starts().is_empty());
-    // The test stands in for the chat that cmux was opened from.
+    // The test stands in for the chat that Couplet was opened from.
     s.send("\r");
-    s.wait_for("cmux was opened from this");
+    s.wait_for("Couplet was opened from this");
     std::fs::remove_file(record).unwrap();
     s.wait_for("far chat is stopped");
     s.send("\r");
@@ -683,7 +689,7 @@ fn a_chat_open_twice_outside_moves_here_once_both_may_end() {
     s.wait_for("close it there and open it here");
     s.send("\r");
     s.wait_for("Stop this session and open it here?");
-    s.wait_for("It is busy outside cmux: Is it far? Yes");
+    s.wait_for("It is busy outside Couplet: Is it far? Yes");
     s.send("\r");
     s.wait("no question", |t| !t.contains("Stop this session"));
     assert!(quiet.try_wait().unwrap().is_none());

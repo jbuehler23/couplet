@@ -16,10 +16,10 @@ claude plugin test plugin
 `cargo test` drives the real program in a terminal, with a script in place of
 Claude, so it needs no account and starts no chats.
 
-To try a build next to the cmux you use, give it its own folders:
+To try a build next to the Couplet you use, give it its own folders:
 
 ```
-export CMUX_STATE_DIR=$HOME/cmux-dev CMUX_RUNTIME_DIR=/tmp/cmux-dev
+export COUPLET_STATE_DIR=$HOME/couplet-dev COUPLET_RUNTIME_DIR=/tmp/couplet-dev
 cargo run
 ```
 
@@ -30,7 +30,7 @@ cargo run
 - `src/session.rs` runs one process in a terminal.
 - `src/space.rs` holds tabs, panes and what is saved.
 - `src/claude.rs` reads what Claude Code stores about sessions and chats.
-- `plugin` is the Claude Code plugin behind `claude cmux` and `/cmux`.
+- `plugin` is the Claude Code plugin behind `claude tabs` and `/tabs`.
 
 ## License
 

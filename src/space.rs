@@ -412,7 +412,7 @@ fn read_space(path: &Path) -> anyhow::Result<SavedSpace> {
     let bytes = std::fs::read(path)?;
     let Versioned { version } = serde_json::from_slice(&bytes)?;
     if version != SAVE_VERSION {
-        anyhow::bail!("another version of cmux wrote it");
+        anyhow::bail!("another version of Couplet wrote it");
     }
     Ok(serde_json::from_slice(&bytes)?)
 }
@@ -437,7 +437,7 @@ mod tests {
 
     #[test]
     fn a_saved_space_comes_back_the_same() {
-        let dir = std::env::temp_dir().join(format!("cmux-store-{}", Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("couplet-store-{}", Uuid::new_v4()));
         let store = Store::new(dir.clone());
         let mut before = space();
         before.active = 1;

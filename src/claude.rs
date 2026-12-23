@@ -234,7 +234,7 @@ pub fn saved(first: &Path, mut found: impl FnMut(Vec<Saved>, bool)) {
 }
 
 /// Variables a Claude process sets for its children. A session started with
-/// them would take itself for a part of the one that opened cmux.
+/// them would take itself for a part of the one that opened Couplet.
 pub fn clean_env(env: impl IntoIterator<Item = (String, String)>) -> HashMap<String, String> {
     const EXACT: &[&str] = &[
         "AI_AGENT",
@@ -263,7 +263,7 @@ pub fn clean_env(env: impl IntoIterator<Item = (String, String)>) -> HashMap<Str
     const PREFIX: &[&str] = &[
         "CLAUDE_CODE_CHILD_",
         "CLAUDE_CODE_MESSAGING_",
-        "CMUX_",
+        "COUPLET_",
         "GHOSTTY_",
         "KITTY_",
         "WEZTERM_",
@@ -289,7 +289,7 @@ mod tests {
             "{\"type\":\"custom-title\",\"customTitle\":\"mine\"}\n",
             "{\"type\":\"ai-title\",\"aiTitle\":\"generated\"}\n",
         );
-        let dir = std::env::temp_dir().join(format!("cmux-title-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("couplet-title-{}", std::process::id()));
         std::fs::write(&dir, text).unwrap();
         assert_eq!(title(&dir).as_deref(), Some("mine"));
         std::fs::remove_file(&dir).unwrap();

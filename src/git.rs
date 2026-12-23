@@ -1,4 +1,4 @@
-//! Reads what little cmux shows about a repository, without running git.
+//! Reads what little Couplet shows about a repository, without running git.
 
 use std::path::{Path, PathBuf};
 
@@ -38,7 +38,7 @@ mod tests {
 
     #[test]
     fn finds_the_branch_from_inside_a_repository_and_a_work_tree() {
-        let dir = std::env::temp_dir().join(format!("cmux-git-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("couplet-git-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         for sub in ["repo/.git/worktrees/w", "repo/src/deep", "w", "none"] {
             std::fs::create_dir_all(dir.join(sub)).unwrap();

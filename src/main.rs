@@ -23,7 +23,7 @@ use proto::{Request, Target, ToClient};
 
 /// Tabs, split panes and saved spaces for Claude Code sessions.
 #[derive(Parser)]
-#[command(name = "cmux", version = concat!(env!("CARGO_PKG_VERSION"), " for Claude Code"), args_conflicts_with_subcommands = true)]
+#[command(name = "couplet", version = concat!(env!("CARGO_PKG_VERSION"), " for Claude Code"), args_conflicts_with_subcommands = true)]
 struct Cli {
     #[command(subcommand)]
     command: Option<Cmd>,
@@ -44,10 +44,10 @@ struct Open {
     /// Make a new space in the current folder.
     #[arg(short, long, conflicts_with_all = ["resume", "pick"])]
     new: bool,
-    /// Bring in this conversation from the Claude session that ran cmux.
+    /// Bring in this conversation from the Claude session that ran Couplet.
     #[arg(long, hide = true)]
     adopt: Option<String>,
-    /// The Claude session that ran cmux can go on with a conversation.
+    /// The Claude session that ran Couplet can go on with a conversation.
     #[arg(long, hide = true)]
     from_claude: Option<String>,
     /// That Claude session still shows a chat of its own, so take none back.
@@ -61,15 +61,15 @@ enum Cmd {
     Ls,
     /// Delete a space. Its conversations are kept.
     Rm { name: String },
-    /// Stop every session and the server. `cmux` reopens them.
+    /// Stop every session and the server. `couplet` reopens them.
     Stop,
-    /// Leave cmux from a session inside it.
+    /// Leave Couplet from a session inside it.
     #[command(hide = true)]
     Leave,
-    /// Print how the cmux started by this Claude session ended.
+    /// Print how the Couplet started by this Claude session ended.
     #[command(hide = true)]
     Left { token: String },
-    /// Say whether a conversation is running in cmux.
+    /// Say whether a conversation is running in Couplet.
     #[command(hide = true)]
     Holds { id: String },
     /// Succeed when a conversation is saved, so that it can move.
@@ -107,9 +107,9 @@ fn main() -> Result<()> {
             client::connect(true)?;
             done(client::ask(Request::Delete(name))?, "")
         }
-        Some(Cmd::Leave) => match std::env::var("CMUX_SESSION") {
+        Some(Cmd::Leave) => match std::env::var("COUPLET_SESSION") {
             Ok(id) => done(client::ask(Request::Leave(id))?, ""),
-            Err(_) => bail!("this is not a cmux session"),
+            Err(_) => bail!("this is not a Couplet session"),
         },
         Some(Cmd::Left { token }) => {
             let file = left_file(&token)?;
@@ -120,8 +120,8 @@ fn main() -> Result<()> {
 }
 
 fn open(open: Open) -> Result<()> {
-    if std::env::var_os("CMUX_SESSION").is_some() {
-        bail!("you are in cmux already");
+    if std::env::var_os("COUPLET_SESSION").is_some() {
+        bail!("you are in Couplet already");
     }
     let target = match (open.name, open.new) {
         (name, true) => Target::New(name),
@@ -143,8 +143,8 @@ fn open(open: Open) -> Result<()> {
     match (bye.message, bye.running) {
         (Some(text), _) => println!("{text}"),
         (None, 0) => {}
-        (None, 1) => println!("1 session is still running. `cmux` goes back to it."),
-        (None, n) => println!("{n} sessions are still running. `cmux` goes back to them."),
+        (None, 1) => println!("1 session is still running. `couplet` goes back to it."),
+        (None, n) => println!("{n} sessions are still running. `couplet` goes back to them."),
     }
     Ok(())
 }
@@ -173,7 +173,7 @@ fn list() -> Result<()> {
         bail!("no answer from the server");
     };
     if spaces.is_empty() {
-        println!("No spaces yet. `cmux` makes one for the current folder.");
+        println!("No spaces yet. `couplet` makes one for the current folder.");
     }
     let wide = spaces.iter().map(|s| s.name.len()).max().unwrap_or(0);
     for s in spaces {

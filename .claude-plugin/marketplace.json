@@ -1,9 +1,9 @@
 {
-  "name": "cmux",
+  "name": "couplet",
   "owner": { "name": "jbuehler23" },
   "plugins": [
     {
-      "name": "cmux",
+      "name": "couplet",
       "source": "./plugin",
       "description": "Tabs, split panes and saved spaces for Claude Code sessions"
     }

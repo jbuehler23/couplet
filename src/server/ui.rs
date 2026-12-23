@@ -192,7 +192,7 @@ pub fn draw(scene: &Scene, view: &mut View) -> Frame {
     let mut hits = Vec::new();
     let theme = Theme::new(scene.config.accent, view.fg, view.bg);
     let areas = view.areas();
-    f.title = format!("cmux: {}", scene.space.name)
+    f.title = format!("Couplet: {}", scene.space.name)
         .chars()
         .filter(|c| !c.is_control())
         .collect();
@@ -370,7 +370,7 @@ impl Painter<'_> {
                 self.offer(area, &text, &[resume, close]);
             }
             Status::Elsewhere => {
-                let text = format!("{} is open outside cmux", s.title());
+                let text = format!("{} is open outside Couplet", s.title());
                 let open = "close it there and open it here";
                 self.offer(area, &text, &[("enter", open, Cmd::TakeOver(s.id)), close]);
             }

@@ -151,7 +151,7 @@ pub fn run() -> Result<()> {
         std::thread::sleep(Duration::from_millis(30));
     }
     let _ = std::fs::remove_file(&path);
-    let listener = UnixListener::bind(&path).context("cannot open the cmux socket")?;
+    let listener = UnixListener::bind(&path).context("cannot open the Couplet socket")?;
 
     let (tx, rx) = sync_channel(256);
     let accepted = tx.clone();
@@ -430,7 +430,7 @@ impl Server {
             Msg::Exited(sid, run, pid, code) => self.exited(sid, run, pid, code),
             Msg::Toast(cid, text) => self.toast(cid, text),
             Msg::Saved(cid, saved, all) => self.show_saved(cid, saved, all),
-            Msg::Signal => self.stop_all("The cmux server was asked to stop."),
+            Msg::Signal => self.stop_all("The Couplet server was asked to stop."),
         }
     }
 
@@ -516,9 +516,11 @@ impl Server {
             }
             Request::Stop => {
                 let n = self.sessions().filter(|s| s.live.is_some()).count();
-                self.stop_all("The cmux server was stopped.");
+                self.stop_all("The Couplet server was stopped.");
                 let noun = if n == 1 { "session" } else { "sessions" };
-                ToClient::Done(Ok(format!("Stopped {n} {noun}. `cmux` opens them again.")))
+                ToClient::Done(Ok(format!(
+                    "Stopped {n} {noun}. `couplet` opens them again."
+                )))
             }
             Request::Leave(session) => {
                 let sid = Uuid::parse_str(&session).ok();
@@ -561,7 +563,7 @@ impl Server {
         if self.shutdown.is_some() {
             if let Some(c) = self.clients.get(&cid) {
                 c.send(&ToClient::Bye(Bye {
-                    message: Some("The cmux server is stopping. Try again.".into()),
+                    message: Some("The Couplet server is stopping. Try again.".into()),
                     take_back: a.adopt,
                     ..Bye::default()
                 }));
@@ -1193,7 +1195,7 @@ impl Server {
                 (Notify::Bell, _) => "\x07".to_string(),
                 (Notify::Desktop, 9) => format!("\x1b]9;{title} {what} ({name})\x1b\\"),
                 (Notify::Desktop, _) => {
-                    format!("\x1b]777;notify;cmux {name};{title} {what}\x1b\\")
+                    format!("\x1b]777;notify;Couplet {name};{title} {what}\x1b\\")
                 }
             };
             c.extra.extend(code.into_bytes());

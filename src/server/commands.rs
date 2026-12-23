@@ -106,7 +106,7 @@ impl Server {
                 }
             }
             Cmd::StopServer => {
-                self.stop_all("cmux closed. Running it again reopens your sessions.")
+                self.stop_all("Couplet closed. Running it again reopens your sessions.")
             }
             Cmd::CloseOverlay => {}
         }
@@ -318,7 +318,7 @@ impl Server {
             }
             Action::Quit => {
                 let n = self.sessions().filter(|s| s.status.is_live()).count();
-                let text = format!("Stop {n} running sessions and quit cmux?");
+                let text = format!("Stop {n} running sessions and quit Couplet?");
                 self.confirm(cid, text, "", Cmd::StopServer);
             }
         }
@@ -386,18 +386,18 @@ impl Server {
             .values()
             .any(|c| outside.iter().any(|r| around(c, r)))
         {
-            let text = "cmux was opened from this chat. Leave, then type /cmux in it";
+            let text = "Couplet was opened from this chat. Leave, then type /tabs in it";
             return self.toast(cid, text);
         }
         let known = |r: &claude::Running| process::is_claude(r.pid, r.proc_start.as_deref());
         if !outside.iter().all(known) {
-            let text = "cmux cannot tell which process has this chat. Close it there first";
+            let text = "Couplet cannot tell which process has this chat. Close it there first";
             return self.toast(cid, text);
         }
         if !sure && outside.iter().any(|r| r.is_occupied()) {
             let overlay = Overlay::Confirm {
                 text: "Stop this session and open it here?".into(),
-                about: format!("It is busy outside cmux: {title}"),
+                about: format!("It is busy outside Couplet: {title}"),
                 yes: Cmd::TakeOverNow(sid),
                 at: 1,
             };

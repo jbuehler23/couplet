@@ -12,7 +12,7 @@ pub fn home() -> PathBuf {
 pub fn runtime() -> Result<PathBuf> {
     let uid = unsafe { libc::getuid() };
     let dir =
-        std::env::var_os("CMUX_RUNTIME_DIR").map_or_else(|| state().join("run"), PathBuf::from);
+        std::env::var_os("COUPLET_RUNTIME_DIR").map_or_else(|| state().join("run"), PathBuf::from);
     std::fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
@@ -26,20 +26,20 @@ pub fn runtime() -> Result<PathBuf> {
 }
 
 pub fn state() -> PathBuf {
-    if let Some(dir) = std::env::var_os("CMUX_STATE_DIR") {
+    if let Some(dir) = std::env::var_os("COUPLET_STATE_DIR") {
         return dir.into();
     }
     std::env::var_os("XDG_STATE_HOME")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
         .unwrap_or_else(|| home().join(".local/state"))
-        .join("cmux")
+        .join("couplet")
 }
 
 pub fn socket() -> Result<PathBuf> {
-    let path = runtime()?.join("cmux.sock");
+    let path = runtime()?.join("couplet.sock");
     if path.as_os_str().len() > 100 {
-        bail!("{} is too long, set CMUX_RUNTIME_DIR", path.display());
+        bail!("{} is too long, set COUPLET_RUNTIME_DIR", path.display());
     }
     Ok(path)
 }

@@ -1,17 +1,17 @@
 [package]
-name = "claude-mux"
+name = "couplet"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.89"
 description = "Tabs, split panes and saved spaces for Claude Code sessions"
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/jbuehler23/claude-mux"
+repository = "https://github.com/jbuehler23/couplet"
 keywords = ["claude", "terminal", "multiplexer", "tui"]
 categories = ["command-line-utilities"]
 exclude = ["media", ".github"]
 
 [[bin]]
-name = "cmux"
+name = "couplet"
 path = "src/main.rs"
 
 [dependencies]

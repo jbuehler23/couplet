@@ -20,7 +20,7 @@ pub enum Cmd {
     GoTab(usize),
     CloseTab(usize),
     Show(Sid),
-    /// Ends the Claude process outside cmux that has the conversation, and opens it here.
+    /// Ends the Claude process outside Couplet that has the conversation, and opens it here.
     TakeOver(Sid),
     /// The same, after the person agreed to stop its work.
     TakeOverNow(Sid),

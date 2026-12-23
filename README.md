@@ -1,9 +1,9 @@
-# claude-mux
+# Couplet
 
 Tabs, split panes and saved spaces for Claude Code sessions, inside your terminal.
-The command is `cmux`.
+Open it with `claude tabs`, or type `/tabs` in a chat.
 
-![A tour of cmux](media/tour.gif)
+![A tour of Couplet](media/tour.gif)
 
 Each pane runs a real `claude` process, or a shell. A background server owns the
 processes, so they keep working when you leave, and a space reopens with its
@@ -32,9 +32,9 @@ You need [Rust](https://rustup.rs) and Claude Code 2.1.356 or newer. It is teste
 on Linux. macOS is meant to work and has not been tried.
 
 ```
-cargo install --git https://github.com/jbuehler23/claude-mux
-claude plugin marketplace add jbuehler23/claude-mux
-claude plugin install cmux@cmux
+cargo install --git https://github.com/jbuehler23/couplet
+claude plugin marketplace add jbuehler23/couplet
+claude plugin install couplet@couplet
 ```
 
 From a checkout, use `cargo install --path .` and
@@ -44,15 +44,15 @@ From a checkout, use `cargo install --path .` and
 
 | Command | What it does |
 | --- | --- |
-| `claude cmux` | Opens the space of the current folder. Leaving goes back to the shell. |
-| `/cmux` in a chat | Moves that chat into cmux. Leaving takes the focused chat back out if it is idle. |
-| `/cmux` in a pane | Leaves cmux. |
-| `cmux` | Same as `claude cmux`, without starting Claude first. |
-| `cmux NAME`, `cmux --resume`, `cmux --pick` | Opens a space by name, the last one used, or a list to choose from. |
-| `cmux --new` | Makes another space for the current folder. |
-| `cmux ls`, `cmux rm NAME`, `cmux stop` | Lists spaces, deletes one, or stops every session. |
+| `claude tabs` | Opens the space of the current folder. Leaving goes back to the shell. |
+| `/tabs` in a chat | Moves that chat into Couplet. Leaving takes the focused chat back out if it is idle. |
+| `/tabs` in a pane | Leaves Couplet. |
+| `couplet` | Same as `claude tabs`, without starting Claude first. |
+| `couplet NAME`, `couplet --resume`, `couplet --pick` | Opens a space by name, the last one used, or a list to choose from. |
+| `couplet --new` | Makes another space for the current folder. |
+| `couplet ls`, `couplet rm NAME`, `couplet stop` | Lists spaces, deletes one, or stops every session. |
 
-`claude cmux` works because the plugin catches `cmux` as the first prompt of a
+`claude tabs` works because the plugin catches `tabs` as the first prompt of a
 new chat.
 
 ## Keys
@@ -112,16 +112,16 @@ Mark several with `tab` and `enter` opens them all.
 
 A conversation that is open in another terminal or in the background is marked
 in that list. Pressing `enter` in its pane closes it there and opens it here. If
-it is busy, cmux asks first.
+it is busy, Couplet asks first.
 
 `ctrl+q /` searches from the newest line up. Claude Code keeps the chat to itself
 in full-screen mode, so there it opens the search of its transcript.
 
-A chat stays where it is when `/cmux` cannot move it, for example during a turn.
+A chat stays where it is when `/tabs` cannot move it, for example during a turn.
 
 ## Settings
 
-`~/.config/cmux/config.toml`, read each time cmux opens:
+`~/.config/couplet/config.toml`, read each time Couplet opens:
 
 ```toml
 prefix = "ctrl+q"
@@ -144,17 +144,15 @@ next-tab = "alt+right"     # replaces shift+right and ctrl+pagedown
 prev-tab = false
 ```
 
-Spaces are saved in `~/.local/state/cmux`.
+Spaces are saved in `~/.local/state/tabs`.
 
 ## Limits
 
 - Images do not show in panes.
-- Moving a chat with `/cmux` resumes it, so options given to that `claude`
+- Moving a chat with `/tabs` resumes it, so options given to that `claude`
   command do not carry over. Put the ones you always want in `claude` above.
 - Session status comes from files Claude Code keeps in `~/.claude/sessions`. That
   format is not documented and can change.
-- An unrelated macOS terminal also installs a command called `cmux`. With both
-  installed, the one that comes first in your `PATH` starts.
 
 ## Develop
 

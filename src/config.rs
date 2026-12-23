@@ -81,14 +81,14 @@ pub struct Config {
 }
 
 pub fn path() -> PathBuf {
-    if let Some(path) = std::env::var_os("CMUX_CONFIG") {
+    if let Some(path) = std::env::var_os("COUPLET_CONFIG") {
         return path.into();
     }
     let base = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
         .unwrap_or_else(|| crate::paths::home().join(".config"));
-    base.join("cmux/config.toml")
+    base.join("couplet/config.toml")
 }
 
 fn parse_rgb(text: &str) -> Option<Rgb> {

@@ -51,7 +51,7 @@ pub enum Status {
     /// A shell.
     Running,
     Failed(u32),
-    /// The conversation is open in a Claude process outside cmux.
+    /// The conversation is open in a Claude process outside Couplet.
     Elsewhere,
 }
 
@@ -105,7 +105,7 @@ pub struct Session {
     pub since: u64,
     pub waiting_for: Option<String>,
     pub live: Option<Live>,
-    /// Set when cmux asked the process to end, so its exit is no failure.
+    /// Set when Couplet asked the process to end, so its exit is no failure.
     pub stopping: bool,
 }
 
@@ -235,9 +235,9 @@ impl Live {
         }
         cmd.env("TERM", "xterm-256color");
         cmd.env("COLORTERM", "truecolor");
-        cmd.env("TERM_PROGRAM", "cmux");
-        cmd.env("CMUX_SESSION", id.to_string());
-        cmd.env("CMUX_RUNTIME_DIR", crate::paths::runtime()?);
+        cmd.env("TERM_PROGRAM", "couplet");
+        cmd.env("COUPLET_SESSION", id.to_string());
+        cmd.env("COUPLET_RUNTIME_DIR", crate::paths::runtime()?);
         cmd.cwd(spec.cwd);
         let mut child = pty.slave.spawn_command(cmd)?;
         drop(pty.slave);

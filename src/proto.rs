@@ -47,7 +47,7 @@ pub enum Request {
     Holds(String),
 }
 
-/// `Hello` and `Ask(Stop)` must keep their encoding, so that `cmux stop` can
+/// `Hello` and `Ask(Stop)` must keep their encoding, so that `couplet stop` can
 /// end a server of any version.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum ToServer {
