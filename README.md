@@ -4,21 +4,20 @@ Tabs and split panes for Claude Code, in your terminal.
 
 ![Couplet tour](media/tour.gif)
 
-Once you have a few Claude Code sessions open it's hard to tell which one is waiting on you. Couplet puts them all in one window, with a sidebar showing which ones need input. Sessions keep running when you leave, and opening a project again brings back its tabs and chats.
+[Video version](media/tour.mp4), sped up while Claude is working.
 
-The tour is also a [video](media/tour.mp4). I sped up the parts where Claude is working.
+Run `claude tabs` in a project and you get one window for your Claude sessions and shells. The sidebar shows which sessions need input. They keep running when you close the window, and you get the same tabs back next time.
 
-Couplet is unofficial and isn't made or endorsed by Anthropic. It was written with the help of AI.
+Not made or endorsed by Anthropic. Written with the help of AI.
 
 ## Features
 
-- tabs and split panes for Claude sessions and shells
-- a sidebar with the status of each session and what it's waiting for
-- a key that jumps to whichever session has waited longest
-- a space for each project, with its own tabs
-- open saved chats from any folder
-- move a chat in from another terminal or the background
+- split panes, for Claude or a normal shell
+- `ctrl+q space` jumps to the session that has waited longest
+- type `/tabs` in a chat to move it in
+- open old chats from any folder
 - start a session in its own git worktree
+- each project gets its own space
 
 | Sidebar and split | Saved chats |
 | --- | --- |
@@ -34,7 +33,7 @@ claude plugin marketplace add jbuehler23/couplet
 claude plugin install couplet@couplet
 ```
 
-So far it's only been used on Linux. The tests pass on macOS too, so if you try it there and something breaks, please open an issue.
+I've only run it on Linux. The tests pass on macOS but I haven't tried it there, so open an issue if something breaks.
 
 ## Usage
 
@@ -50,11 +49,11 @@ couplet rm NAME     delete a space, its chats are kept
 couplet stop        stop all sessions
 ```
 
-Type `/tabs` in a chat to move that chat into Couplet. When you leave, the focused chat goes back to your terminal if it's idle.
+When you leave, the chat you were looking at goes back to your terminal if it's idle.
 
 ## Keys
 
-Press `ctrl+q`, then a key. If you forget one, pause after `ctrl+q` and the common ones show up. `ctrl+q ?` lists them all.
+Press `ctrl+q` and then a key. If you pause, the common ones show up. `ctrl+q ?` shows all of them.
 
 ![Common keys](media/commands.png)
 
@@ -74,22 +73,22 @@ Press `ctrl+q`, then a key. If you forget one, pause after `ctrl+q` and the comm
 | `b` | toggle the sidebar |
 | `d`, `Q` | leave, stop everything and quit |
 
-`shift+left` and `shift+right` change tabs without `ctrl+q`. To send `ctrl+q` itself to a pane, press it twice.
+`shift+left` and `shift+right` also switch tabs. Press `ctrl+q` twice to send it to the pane.
 
-With the mouse you can drag a divider to resize, drag a tab to reorder it, drag a session onto a pane to split, and right-click a session for its menu.
+The mouse works too. Drag a divider to resize or a tab to reorder, and right-click a session for its menu. Dragging a session onto a pane splits it.
 
 ## Sessions
 
-- closing a pane stops the session if it's idle, a busy one carries on in the sidebar
-- stopped sessions stay in the sidebar and resume where they left off
-- reopening a space resumes its chats but doesn't send them anything
-- to open several saved chats at once, mark them with `tab` and press `enter`
-- if a saved chat is still open in another terminal, press `enter` in its pane to move it over. Couplet asks first if it's busy
+- closing a pane stops the session if it's idle. If it's busy it keeps running in the sidebar
+- stopped sessions stay in the sidebar and pick up where they left off
+- chats come back when you reopen a space, but Couplet doesn't send them anything
+- `tab` marks saved chats, so you can open a few at once
+- if a chat is still open in another terminal, open it from saved chats and press `enter` in its pane to move it over. It asks first if the chat is busy
 - you get a notification when a session you can't see finishes or needs input
 
 ## Settings
 
-Settings go in `~/.config/couplet/config.toml` and are read when Couplet opens. The main ones are:
+Couplet reads `~/.config/couplet/config.toml` when it opens. The main options:
 
 ```toml
 prefix = "ctrl+q"
@@ -112,13 +111,13 @@ next-tab = "alt+right"
 prev-tab = false
 ```
 
-Spaces are saved in `~/.local/state/couplet`.
+Your spaces are in `~/.local/state/couplet`.
 
 ## Limits
 
 - images don't show in panes
-- a chat moved in with `/tabs` loses the options its `claude` command had, so put the ones you always want in `claude` above
-- session status is read from files in `~/.claude/sessions`. They aren't documented, so a Claude Code update could break it
+- moving a chat in with `/tabs` drops the options you started `claude` with. Put the ones you always want in `claude` above
+- session status comes from undocumented files in `~/.claude/sessions`, so a Claude Code update could break it
 
 ## Contributing
 

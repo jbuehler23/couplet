@@ -13,7 +13,7 @@ claude plugin test plugin
 
 The tests use a fake `claude` script, so you don't need an account.
 
-To run a dev build next to your installed Couplet, give it its own folders:
+To run a dev build next to your installed Couplet, use separate folders:
 
 ```
 export COUPLET_STATE_DIR=$HOME/couplet-dev COUPLET_RUNTIME_DIR=/tmp/couplet-dev
@@ -23,7 +23,7 @@ cargo run
 ## Layout
 
 - `src/client.rs` draws frames and sends keys to the server
-- `src/server` owns the sessions, handles input and draws each client's screen
+- `src/server` runs the sessions, handles input and draws each client's screen
 - `src/session.rs` runs a process in a terminal
 - `src/space.rs` has the tabs and panes, and saves them
 - `src/claude.rs` reads Claude Code's session and chat files
