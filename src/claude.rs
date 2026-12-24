@@ -1,5 +1,3 @@
-//! What Claude Code keeps on disk about its sessions.
-
 use std::cmp::Reverse;
 use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom};
@@ -15,7 +13,6 @@ const HEAD: u64 = 128 << 10;
 
 static DIR: Mutex<Option<PathBuf>> = Mutex::new(None);
 
-/// Sets the folder Claude Code uses, which a client may have changed.
 pub fn use_dir(dir: Option<PathBuf>) {
     *DIR.lock().unwrap_or_else(|e| e.into_inner()) = dir;
 }
@@ -25,7 +22,7 @@ pub fn dir() -> PathBuf {
     set.unwrap_or_else(|| crate::paths::home().join(".claude"))
 }
 
-/// A running Claude process, from `sessions/<pid>.json`.
+/// Read from `sessions/<pid>.json`.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Running {
@@ -35,18 +32,17 @@ pub struct Running {
     pub name: Option<String>,
     pub name_source: Option<String>,
     pub kind: Option<String>,
-    /// Names a background session to `claude stop`.
+    /// Used by `claude stop`.
     pub job_id: Option<String>,
     pub status: Option<String>,
     pub waiting_for: Option<String>,
     #[serde(default)]
     pub started_at: u64,
-    /// When the process started, in the system's own count.
     pub proc_start: Option<String>,
 }
 
 impl Running {
-    /// The session's name, unless Claude only made one up from the folder.
+    /// Skips names Claude made up from the folder.
     pub fn title(&self) -> Option<&String> {
         let made_up = self.name_source.as_deref() == Some("derived");
         self.name.as_ref().filter(|_| !made_up)
@@ -56,7 +52,6 @@ impl Running {
         self.kind.as_deref() == Some("bg")
     }
 
-    /// Whether ending it now would cut something short.
     pub fn is_occupied(&self) -> bool {
         !matches!(self.status.as_deref(), Some("idle") | None)
     }
@@ -149,7 +144,7 @@ pub fn title(path: &Path) -> Option<String> {
         .or_else(|| first_prompt(&read_part(path, false, HEAD)?))
 }
 
-/// The name Claude Code gives the folder with the transcripts of `folder`.
+/// Claude's name for the folder with the transcripts of `folder`.
 fn project_name(folder: &Path) -> String {
     let text = folder.to_string_lossy();
     let units = text.encode_utf16().map(|u| u8::try_from(u).unwrap_or(b'-'));
@@ -157,7 +152,6 @@ fn project_name(folder: &Path) -> String {
     plain.map(char::from).collect()
 }
 
-/// The folders named in a part of a transcript.
 fn folders(text: &str) -> impl Iterator<Item = PathBuf> {
     const KEY: &str = "\"cwd\":";
     text.match_indices(KEY).filter_map(|(i, _)| {
@@ -178,7 +172,7 @@ fn saved_in(project: &str) -> Vec<Saved> {
             read_part(&path, false, HEAD)?,
             read_part(&path, true, TAIL)?,
         );
-        // Claude can move to other folders later, and resumes from the first.
+        // Claude can change folder later, but it resumes from the first one.
         let named = || folders(&head).chain(folders(&tail));
         let folder = named()
             .find(|f| project_name(f) == project)
@@ -193,8 +187,7 @@ fn saved_in(project: &str) -> Vec<Saved> {
     files.flatten().filter_map(|f| read(f.path())).collect()
 }
 
-/// Puts the conversations of `first` before those of other folders. Folders and
-/// their conversations are ordered by when they were last used.
+/// Chats in `first` go on top, then other folders by last use.
 fn arrange(saved: &mut [Saved], first: &Path) {
     let mut latest: HashMap<Option<PathBuf>, u64> = HashMap::new();
     for s in saved.iter() {
@@ -211,8 +204,7 @@ fn arrange(saved: &mut [Saved], first: &Path) {
     });
 }
 
-/// Finds every saved conversation. Calls `found` with those of `first`, then
-/// with all of them and `true`.
+/// Calls `found` with the chats in `first`, then with all of them and `true`.
 pub fn saved(first: &Path, mut found: impl FnMut(Vec<Saved>, bool)) {
     let own = project_name(first);
     let mut all = saved_in(&own);
@@ -233,7 +225,7 @@ pub fn saved(first: &Path, mut found: impl FnMut(Vec<Saved>, bool)) {
     found(all, true);
 }
 
-/// Variables Claude sets for its children. A new session that inherits them
+/// Drops variables Claude sets for its children. A session that inherits them
 /// acts as part of the one that opened Couplet.
 pub fn clean_env(env: impl IntoIterator<Item = (String, String)>) -> HashMap<String, String> {
     const EXACT: &[&str] = &[

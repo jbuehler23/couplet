@@ -13,16 +13,15 @@ use crate::space::{Space, Tab};
 
 const MENU_DELAY: Duration = Duration::from_millis(350);
 
-/// What a click, a menu row or a confirmed question does.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Cmd {
     Act(Action),
     GoTab(usize),
     CloseTab(usize),
     Show(Sid),
-    /// Ends the Claude process outside Couplet that has the conversation, and opens it here.
+    /// Stop the Claude process outside Couplet and open its chat here.
     TakeOver(Sid),
-    /// The same, after the user agreed to stop its work.
+    /// Same, once the user has confirmed.
     TakeOverNow(Sid),
     Stop(Sid),
     Remove(Sid),
@@ -47,7 +46,7 @@ pub enum Hit {
     SideRow(Sid),
     SideList,
     SideSearch,
-    /// A pane and the part of it that belongs to its program.
+    /// The rect is the part the program draws in.
     Pane(PaneId, Rect),
     Divider(Divider),
     Row(usize),
@@ -74,15 +73,14 @@ pub enum ListKind {
 pub struct List {
     pub kind: ListKind,
     pub title: String,
-    /// A line under the title.
+    /// Shown under the title.
     pub about: String,
     pub query: String,
     pub rows: Vec<Row>,
-    /// Position among the rows that match the query.
+    /// Index into the rows that match the query.
     pub at: usize,
     pub scroll: usize,
     pub loading: bool,
-    /// Saved conversations to open together.
     pub marked: Vec<Saved>,
 }
 
@@ -101,7 +99,6 @@ impl List {
         }
     }
 
-    /// Marks the chosen conversation, or takes its mark away.
     pub fn mark(&mut self) {
         let Some(Cmd::OpenSaved(saved)) = self.chosen().map(|r| &r.cmd) else {
             return;
@@ -151,7 +148,7 @@ pub enum Purpose {
     RenameSpace(Uuid),
     NewSpace,
     SessionIn,
-    /// In the repository that holds this folder.
+    /// A folder in the repository to use.
     Worktree(PathBuf),
 }
 
@@ -166,10 +163,9 @@ pub enum Overlay {
         text: String,
         about: String,
         yes: Cmd,
-        /// The answer pointed at: yes, then no.
+        /// 0 is yes, 1 is no.
         at: usize,
     },
-    /// Searches what a session has printed.
     Find {
         sid: Sid,
         text: String,
@@ -177,16 +173,15 @@ pub enum Overlay {
     },
 }
 
-/// How one client sees its space.
 pub struct View {
     pub cols: u16,
     pub rows: u16,
     pub space: Uuid,
-    /// Set when the user toggles it. Before that the terminal width decides.
+    /// None until the user toggles it, the width decides before that.
     pub sidebar: Option<bool>,
     pub side_focus: bool,
     pub side_at: usize,
-    /// The row at `side_at`, to find it again when the list changes.
+    /// Finds the row at `side_at` again when the list changes.
     side_pick: Option<SideItem>,
     pub side_scroll: usize,
     pub side_query: String,
@@ -194,9 +189,9 @@ pub struct View {
     pub tab_scroll: usize,
     pub tab_seen: usize,
     pub prefix: bool,
-    /// When the prefix expires after a repeatable key.
+    /// Set after a repeatable key.
     pub prefix_until: Option<Instant>,
-    /// When to show the commands after the prefix.
+    /// When to show the common commands.
     pub menu_at: Option<Instant>,
     pub menu: bool,
     pub overlay: Option<Overlay>,
@@ -211,7 +206,7 @@ pub struct View {
 #[derive(Clone, Copy, PartialEq)]
 pub enum SideItem {
     Session(Sid),
-    /// Opens the list of stopped sessions in no tab, with their number.
+    /// How many stopped sessions aren't in a tab.
     Stopped(usize),
 }
 
@@ -251,7 +246,6 @@ impl View {
         }
     }
 
-    /// Starts or ends waiting for the key after the prefix.
     pub fn set_prefix(&mut self, on: bool) {
         self.prefix = on;
         self.prefix_until = None;
@@ -259,7 +253,6 @@ impl View {
         self.menu = false;
     }
 
-    /// Points at the row of `items` that was picked before.
     pub fn find_side_row(&mut self, items: &[SideItem]) {
         let same = |i: &SideItem| match (i, self.side_pick) {
             (SideItem::Stopped(_), Some(SideItem::Stopped(_))) => true,
@@ -274,7 +267,6 @@ impl View {
         self.side_pick = items.get(self.side_at).copied();
     }
 
-    /// Moves the keyboard to the sidebar, starting at the session `on`.
     pub fn focus_side(&mut self, on: Option<Sid>) {
         self.side_focus = true;
         self.side_at = 0;
@@ -296,7 +288,7 @@ impl View {
         let side = self.sidebar_shown().then(|| (cols / 4).clamp(28, 44));
         let left = side.map_or(0, |w| w + 1);
         let tabs = 1;
-        // The sidebar has the footer in it.
+        // The sidebar already has the footer.
         let footer = if side.is_some() { 0 } else { rows.min(1) };
         let width = cols.saturating_sub(left);
         Areas {
@@ -346,7 +338,7 @@ pub fn pane_rects(tab: &Tab, body: Rect) -> Vec<(PaneId, Rect)> {
     }
 }
 
-/// The part of a pane below its title and beside the line to its right.
+/// Leaves out the title and the line on the right.
 pub fn inner(r: Rect, body: Rect) -> Rect {
     let line = u16::from(r.right() < body.right() && r.width > 1);
     let title = u16::from(r.height > 2);

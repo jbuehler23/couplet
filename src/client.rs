@@ -19,16 +19,14 @@ use crate::proto::{self, Attach, Bye, Request, Rgb, Target, ToClient, ToServer};
 
 const MAX_LOG: u64 = 1 << 20;
 
-/// What the terminal reports about itself.
 #[derive(Default)]
 struct Terminal {
     fg: Option<Rgb>,
     bg: Option<Rgb>,
-    /// Whether it tells apart keys that share a code, such as ctrl+7 and ctrl+_.
+    /// Tells ctrl+7 and ctrl+_ apart.
     exact_keys: bool,
 }
 
-/// Connects to the server, starting it first when `start` is set.
 pub fn connect(start: bool) -> Result<Option<UnixStream>> {
     let Some(mut stream) = dial(start)? else {
         return Ok(None);
@@ -37,7 +35,7 @@ pub fn connect(start: bool) -> Result<Option<UnixStream>> {
     match proto::recv(&mut stream) {
         Ok(ToClient::Hello(proto::VERSION)) => Ok(Some(stream)),
         _ => {
-            bail!("the running Couplet server is another version, run `couplet stop` and try again")
+            bail!("a different version of Couplet is running, run `couplet stop` and try again")
         }
     }
 }
@@ -54,7 +52,7 @@ fn dial(start: bool) -> Result<Option<UnixStream>> {
         while stream.is_none() {
             if Instant::now() > limit {
                 let log = crate::paths::state().join("server.log");
-                bail!("the Couplet server did not start, see {}", log.display());
+                bail!("the Couplet server didn't start, see {}", log.display());
             }
             std::thread::sleep(Duration::from_millis(20));
             stream = UnixStream::connect(&path).ok();
@@ -63,7 +61,7 @@ fn dial(start: bool) -> Result<Option<UnixStream>> {
     Ok(stream)
 }
 
-/// Stops the server, whatever its version, and waits until it has ended.
+/// Works on a server of any version.
 pub fn stop() -> Result<Option<String>> {
     let Some(mut stream) = dial(false)? else {
         return Ok(None);
@@ -102,7 +100,7 @@ fn spawn_server() -> Result<()> {
             Ok(())
         });
     }
-    cmd.spawn().context("cannot start the Couplet server")?;
+    cmd.spawn().context("can't start the Couplet server")?;
     Ok(())
 }
 
@@ -220,8 +218,8 @@ fn relay(
     }
 }
 
-/// Older terminals send one code for ctrl+4 and ctrl+\, and so on. Programs
-/// bind the second of each pair.
+/// Older terminals send the same code for ctrl+4 and ctrl+\. Programs bind the
+/// second one.
 fn usual_key(event: Event) -> Event {
     match event {
         Event::Key(mut key) if key.modifiers.contains(KeyModifiers::CONTROL) => {
@@ -238,11 +236,10 @@ fn usual_key(event: Event) -> Event {
     }
 }
 
-/// Asks the terminal for its colors and how it reports keys.
 fn question() -> Terminal {
     let mut out = std::io::stdout();
-    // Every terminal answers the last question, which ends the wait on those
-    // that ignore the others.
+    // Every terminal replies to the last query, so there's no need to wait on
+    // ones that ignore the others.
     let asked = b"\x1b]10;?\x1b\\\x1b]11;?\x1b\\\x1b[?u\x1b[c";
     if out.write_all(asked).and_then(|()| out.flush()).is_err() {
         return Terminal::default();

@@ -6,8 +6,7 @@ use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use unicode_width::UnicodeWidthChar;
 
-/// Unchanged cells shorter than this between two changes are written again
-/// instead of moving the cursor over them.
+/// Gaps shorter than this are rewritten instead of moving the cursor.
 const JOIN: u16 = 6;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -17,7 +16,6 @@ pub struct Cursor {
     pub shape: CursorShape,
 }
 
-/// One screen: styled cells, the links under them and the cursor.
 pub struct Frame {
     pub buf: Buffer,
     pub cursor: Option<Cursor>,
@@ -50,8 +48,7 @@ impl Frame {
         self.buf.area
     }
 
-    /// Writes one line of text and returns the column after it. Text that does
-    /// not fit in `max` columns ends in an ellipsis.
+    /// Cuts text over `max` columns with an ellipsis. Returns the column after it.
     pub fn text(&mut self, x: u16, y: u16, max: u16, text: &str, style: Style) -> u16 {
         let area = self.area();
         if y >= area.bottom() || x >= area.right() {
@@ -128,7 +125,6 @@ impl Frame {
         }
     }
 
-    /// Draws everything outside `keep` in one color.
     pub fn fade_around(&mut self, keep: Rect, color: Color) {
         let area = self.area();
         for y in area.top()..area.bottom() {
@@ -158,7 +154,7 @@ impl Frame {
         out
     }
 
-    /// The escape codes that turn `prev` on the terminal into this frame.
+    /// The escape codes that turn `prev` into this frame.
     pub fn diff(&self, prev: Option<&Frame>, truecolor: bool) -> Vec<u8> {
         let area = self.area();
         let prev = prev.filter(|p| p.area() == area);
@@ -226,7 +222,7 @@ impl Frame {
             }
         }
         for run in &mut runs {
-            // Never start in the second half of a wide character.
+            // Don't start in the second half of a wide character.
             for buf in [&self.buf, &prev.buf] {
                 if run.0 > 0 && cell_width(&buf[(run.0 - 1, y)]) == 2 {
                     run.0 -= 1;
@@ -253,7 +249,7 @@ impl Frame {
             }
             out.push_str(cell.symbol());
             x += w;
-            // Terminals disagree on the width of joined characters, so say where the next cell is.
+            // Terminals disagree on the width of joined characters, so set the next column.
             if cell.symbol().chars().nth(1).is_some() && x < width {
                 let _ = write!(out, "\x1b[{}G", x + 1);
             }
@@ -319,7 +315,7 @@ impl Pen {
     }
 }
 
-/// The closest color in the fixed part of the 256-color palette.
+/// Skips the first 16 colors, since themes change them.
 fn nearest(r: u8, g: u8, b: u8) -> u8 {
     let level = |v: u8| -> (u8, i32) {
         let steps = [0, 95, 135, 175, 215, 255];

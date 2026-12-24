@@ -230,7 +230,7 @@ impl Server {
                         let title = "New session in a git worktree";
                         self.ask(cid, title, String::new(), Purpose::Worktree(repo));
                     }
-                    None => self.toast(cid, "This folder is not in a git repository"),
+                    None => self.toast(cid, "This folder isn't in a git repository"),
                 }
             }
             Action::Find => {
@@ -246,7 +246,7 @@ impl Server {
                     };
                     self.set_overlay(cid, Some(find));
                 } else if s.kind == Kind::Claude {
-                    // In full screen Claude holds the chat, so use its own search.
+                    // Claude keeps the chat in full screen, so open its own search.
                     let open = live.last_row().contains("Showing detailed transcript");
                     live.write(if open {
                         b"/".to_vec()
@@ -254,7 +254,7 @@ impl Server {
                         b"\x0f/".to_vec()
                     });
                 } else {
-                    self.toast(cid, "Search is not available in full-screen programs");
+                    self.toast(cid, "Search doesn't work in full-screen programs");
                 }
             }
             Action::NewShell => {
@@ -325,7 +325,7 @@ impl Server {
         self.touch(at);
     }
 
-    /// Lets the last key be pressed again without the prefix for a moment.
+    /// Repeatable keys work without the prefix for a moment.
     fn keep_prefix(&mut self, cid: u64) {
         if let Some(v) = self.clients.get_mut(&cid).and_then(|c| c.view.as_mut()) {
             v.prefix = true;
@@ -391,13 +391,13 @@ impl Server {
         }
         let known = |r: &claude::Running| process::is_claude(r.pid, r.proc_start.as_deref());
         if !outside.iter().all(known) {
-            let text = "Cannot tell which process has this chat. Close it there first";
+            let text = "Can't find the process with this chat. Close it there first";
             return self.toast(cid, text);
         }
         if !sure && outside.iter().any(|r| r.is_occupied()) {
             let overlay = Overlay::Confirm {
                 text: "Stop this session and open it here?".into(),
-                about: format!("It is busy outside Couplet: {title}"),
+                about: format!("It's busy outside Couplet: {title}"),
                 yes: Cmd::TakeOverNow(sid),
                 at: 1,
             };
@@ -415,9 +415,8 @@ impl Server {
         self.wait_for(sid);
     }
 
-    /// Ends a background session of Claude Code.
     fn stop_job(&self, cid: u64, job: String) {
-        // The setting can be a launcher such as npx.
+        // `claude` can be a launcher such as npx.
         let own = &self.config.claude[0];
         let program = if own.contains("claude") {
             own
@@ -432,7 +431,7 @@ impl Server {
             let problem = match command.output() {
                 Ok(out) if out.status.success() => return,
                 Ok(_) => format!("claude stop {job} failed"),
-                Err(e) => format!("Cannot run claude stop: {e}"),
+                Err(e) => format!("Can't run claude stop: {e}"),
             };
             let _ = tx.send(Msg::Toast(cid, problem));
         });
@@ -461,7 +460,7 @@ impl Server {
         self.show(cid, sid);
     }
 
-    /// What happens to a session whose pane closes: work goes on, the rest ends.
+    /// Busy sessions keep running, the rest stop.
     fn let_go(&mut self, sid: Sid) {
         let Some(s) = self.session_mut(sid) else {
             return;
@@ -483,7 +482,7 @@ impl Server {
         }
     }
 
-    /// A shell with a program in it other than Claude, which closing would end.
+    /// The program that would end if this shell closed.
     fn busy_shell(&self, at: usize, sid: Sid) -> Option<String> {
         let s = self.spaces[at].session(sid)?;
         let live = s.live.as_ref().filter(|l| l.exited.is_none())?;
@@ -536,7 +535,7 @@ impl Server {
         let id = source.and_then(|s| s.claude_id.clone());
         let (Some(source), Some(id)) = (source, id.filter(|id| claude::transcript(id).is_some()))
         else {
-            self.toast(cid, "There is no chat here to copy");
+            self.toast(cid, "There's no chat here to copy");
             return;
         };
         let mut s = Session::new(Kind::Claude, source.cwd.clone());
@@ -678,7 +677,7 @@ impl Server {
     pub(super) fn ask_delete(&mut self, cid: u64, id: Uuid) {
         if let Some(at) = self.space_at(id) {
             let text = format!("Delete the space {}?", self.spaces[at].name);
-            let about = "Its chats are kept.";
+            let about = "This won't delete its chats.";
             self.confirm(cid, text, about, Cmd::DeleteSpace(id));
         }
     }
@@ -710,7 +709,7 @@ impl Server {
             Purpose::RenameSpace(id) => {
                 let taken = self.spaces.iter().any(|s| s.id != id && s.name == name);
                 if taken {
-                    self.toast(cid, format!("{name} is already the name of a space"));
+                    self.toast(cid, format!("There's already a space called {name}"));
                 } else if let (Some(i), Some(name)) = (self.space_at(id), given) {
                     self.spaces[i].name = name;
                     self.touch(i);
@@ -726,7 +725,7 @@ impl Server {
                 let base = self.spaces[at].root.clone();
                 let path = crate::paths::expand(&name, &base);
                 let Some(path) = path.canonicalize().ok().filter(|p| p.is_dir()) else {
-                    self.toast(cid, format!("{name} is not a folder"));
+                    self.toast(cid, format!("{name} isn't a folder"));
                     return;
                 };
                 let space = if purpose == Purpose::NewSpace {

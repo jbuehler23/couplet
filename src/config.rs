@@ -19,9 +19,8 @@ pub enum Notify {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Restore {
-    /// Start every session of a space when it opens.
     All,
-    /// Start a tab's sessions when the tab is first shown.
+    /// Start sessions when their tab is first shown.
     Tab,
 }
 
@@ -74,9 +73,7 @@ pub struct Config {
     pub restore: Restore,
     pub scrollback: usize,
     pub idle_stop_minutes: u64,
-    /// Keys that follow the prefix.
     pub keys: Vec<(Chord, Action)>,
-    /// Keys that work without the prefix.
     pub shortcuts: Vec<(Chord, Action)>,
 }
 
@@ -106,7 +103,7 @@ fn types_text(chord: Chord) -> bool {
     text && shifted.is_empty()
 }
 
-/// Reads a table of keys by action, with `defaults` for the actions it leaves out.
+/// `defaults` cover the actions the table leaves out.
 fn bind(
     own: &HashMap<String, Binding>,
     table: &str,
@@ -130,18 +127,18 @@ fn bind(
             let chord =
                 Chord::parse(&name).ok_or_else(|| format!("bad key `{name}` for `{}`", def.id))?;
             if matches!(chord.code, KeyCode::Char('0'..='9')) && chord.mods.is_empty() {
-                return Err(format!("`{name}` is reserved for choosing tabs"));
+                return Err(format!("`{name}` already picks a tab"));
             }
             keys.push((chord, def.action, own.contains_key(def.id)));
         }
     }
-    // A key the user set wins over a default on the same key.
+    // Keys the user set go first, so they override defaults.
     keys.sort_by_key(|(_, _, own)| !own);
     Ok(keys.into_iter().map(|(c, a, _)| (c, a)).collect())
 }
 
 impl Config {
-    /// Reads the config file. A missing file gives the defaults.
+    /// Uses the defaults if there's no file.
     pub fn load() -> Result<Self, String> {
         let path = path();
         let text = match std::fs::read_to_string(&path) {
@@ -245,7 +242,7 @@ mod tests {
         let err = |t: &str| Config::parse(t).err().unwrap();
         assert!(err("prefix = \"nope+x\"").contains("nope+x"));
         assert!(err("[keys]\nfly = \"x\"").contains("fly"));
-        assert!(err("[keys]\nzoom = \"3\"").contains("reserved"));
+        assert!(err("[keys]\nzoom = \"3\"").contains("already picks"));
         assert!(err("[shortcuts]\nfly = \"x\"").contains("[shortcuts]"));
         assert!(err("[shortcuts]\nzoom = \"z\"").contains("block typing"));
         assert!(err("colour = 1").contains("colour"));

@@ -8,9 +8,9 @@ const MIN_H: u16 = 4;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Axis {
-    /// Children sit side by side.
+    /// Side by side.
     Row,
-    /// Children are stacked.
+    /// Stacked.
     Column,
 }
 
@@ -46,7 +46,6 @@ pub enum Node {
     },
 }
 
-/// The line between the two children of one split.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Divider {
     pub path: Vec<bool>,
@@ -160,7 +159,7 @@ impl Node {
         }
     }
 
-    /// Returns the tree without `target`, or `None` when it was the only pane.
+    /// None if `target` was the only pane.
     pub fn without(self, target: PaneId) -> Option<Node> {
         match self {
             Node::Leaf(id) => (id != target).then_some(Node::Leaf(id)),
@@ -198,7 +197,7 @@ impl Node {
         }
     }
 
-    /// Changes the share `target` has of the innermost split around it.
+    /// Resizes the innermost split around `target`.
     pub fn grow(&mut self, target: PaneId, delta: f32) -> bool {
         let Node::Split { ratio, a, b, .. } = self else {
             return false;

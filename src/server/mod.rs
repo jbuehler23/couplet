@@ -44,10 +44,10 @@ pub enum Msg {
     Gone(u64),
     Sent(u64),
     Output(Sid, Uuid, Vec<u8>),
-    /// A session's process, which run of it, its process id and exit code.
+    /// Session, run, process id and exit code.
     Exited(Sid, Uuid, u32, u32),
     Toast(u64, String),
-    /// Saved conversations for a client, and whether these are all of them.
+    /// Client, its saved chats and whether that's all of them.
     Saved(u64, Vec<Saved>, bool),
     Signal,
 }
@@ -57,36 +57,36 @@ enum Drag {
     Tab(usize),
     Session(Sid),
     Select(Sid, ratatui::layout::Rect),
-    /// The program under the pointer follows the drag itself.
+    /// The program handles the drag itself.
     Program(Sid, ratatui::layout::Rect),
 }
 
 struct Client {
     pid: Option<u32>,
-    /// The chat whose terminal the client runs in.
+    /// The chat Couplet was opened from.
     from_chat: Option<String>,
     out: Sender<Vec<u8>>,
     unsent: Arc<AtomicUsize>,
     view: Option<View>,
     drawn: Option<Frame>,
     dirty: bool,
-    /// Escape codes to send with the next frame.
+    /// Escape codes for the next frame.
     extra: Vec<u8>,
     bell: bool,
-    /// Text to put on the clipboard with the next frame.
+    /// Goes on the clipboard with the next frame.
     copy: Option<String>,
     focused: bool,
     last_input: Instant,
     takes_back: bool,
-    /// The conversation this client brought in, which its terminal no longer shows.
+    /// Moved in by this client, so its terminal no longer shows it.
     adopted: Option<String>,
     truecolor: bool,
     notify_code: u16,
     drag: Option<Drag>,
     click: (Instant, u16, u16, u8),
-    /// Leave once the focused session has finished its command, or at this time.
+    /// Leave when the focused session's command ends, or at this time.
     leave_by: Option<Instant>,
-    /// The session to end before this client goes, and its conversation.
+    /// Session to end before this client goes, and its chat.
     leaving: Option<(Sid, String)>,
 }
 
@@ -102,7 +102,7 @@ impl Client {
 
 struct Queued {
     sid: Sid,
-    /// How long to wait for another process to release the conversation.
+    /// When to give up on the other process.
     until: Instant,
 }
 
@@ -123,15 +123,15 @@ pub struct Server {
     last_draw: Instant,
     beat: usize,
     save_at: Option<Instant>,
-    /// Processes asked to end, and when to stop waiting for them.
+    /// Processes told to stop, and when to give up on them.
     ending: Vec<(u32, Instant)>,
-    /// Which session a Claude process started inside a shell belongs to.
+    /// The session each Claude process belongs to.
     owners: HashMap<u32, Option<Sid>>,
     layout_changed: bool,
     shutdown: Option<Instant>,
-    /// What to tell the clients once everything has stopped.
+    /// Sent to clients once everything has stopped.
     farewell: String,
-    /// Saved spaces that could not be read, for the next client to see.
+    /// Spaces that failed to load, shown to the next client.
     problems: Vec<String>,
     idle_since: Option<Instant>,
 }
@@ -144,14 +144,14 @@ pub fn run() -> Result<()> {
     let lock = std::fs::File::create(state.join("lock"))?;
     let limit = Instant::now() + KILL_AFTER * 2;
     while unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
-        // Another server is either running or on its way out.
+        // Another server is running or shutting down.
         if UnixStream::connect(&path).is_ok() || Instant::now() > limit {
             return Ok(());
         }
         std::thread::sleep(Duration::from_millis(30));
     }
     let _ = std::fs::remove_file(&path);
-    let listener = UnixListener::bind(&path).context("cannot open the Couplet socket")?;
+    let listener = UnixListener::bind(&path).context("can't open the Couplet socket")?;
 
     let (tx, rx) = sync_channel(256);
     let accepted = tx.clone();
@@ -183,8 +183,7 @@ pub fn run() -> Result<()> {
     Ok(())
 }
 
-/// Drops files the starting process left open, so the server does not hold
-/// its pipes or terminal.
+/// Otherwise the server keeps the pipes and terminal of whoever started it open.
 fn close_inherited() {
     let max = match unsafe { libc::sysconf(libc::_SC_OPEN_MAX) } {
         n @ 1..=65536 => n as i32,
@@ -255,7 +254,6 @@ impl Server {
         }
     }
 
-    /// Tells the clients that the server ends, and waits until they have it.
     fn say_goodbye(&mut self) {
         for c in self.clients.values().filter(|c| c.view.is_some()) {
             c.send(&ToClient::Bye(Bye {
@@ -332,7 +330,6 @@ impl Server {
         next
     }
 
-    /// Whether the Claude processes on this machine matter to a session here.
     fn watches(&self) -> bool {
         self.any_live() || self.sessions().any(|s| s.status == Status::Elsewhere)
     }
@@ -353,7 +350,7 @@ impl Server {
         self.spaces.iter_mut().find_map(|s| s.session_mut(id))
     }
 
-    /// The session in which a conversation is running.
+    /// The session running this chat.
     fn holder(&self, conversation: &str) -> Option<Sid> {
         self.sessions()
             .filter(|s| s.live.as_ref().is_some_and(|l| l.exited.is_none()))
@@ -377,7 +374,7 @@ impl Server {
         self.spaces.iter().position(|s| s.id == id)
     }
 
-    /// Whether a client's screen has a moving status sign on it.
+    /// Whether any client shows a spinner.
     fn beating(&self) -> bool {
         self.clients
             .values()
@@ -430,7 +427,7 @@ impl Server {
             Msg::Exited(sid, run, pid, code) => self.exited(sid, run, pid, code),
             Msg::Toast(cid, text) => self.toast(cid, text),
             Msg::Saved(cid, saved, all) => self.show_saved(cid, saved, all),
-            Msg::Signal => self.stop_all("The Couplet server was asked to stop."),
+            Msg::Signal => self.stop_all("The Couplet server got a stop signal."),
         }
     }
 
@@ -552,9 +549,9 @@ impl Server {
                 Some(space) => {
                     let id = space.id;
                     self.delete_space(id);
-                    ToClient::Done(Ok(format!("Deleted {name}. Its chats are kept.")))
+                    ToClient::Done(Ok(format!("Deleted {name}. Its chats are still saved.")))
                 }
-                None => ToClient::Done(Err(format!("There is no space called {name}."))),
+                None => ToClient::Done(Err(format!("There's no space called {name}."))),
             },
         }
     }
@@ -600,7 +597,7 @@ impl Server {
                 None => {
                     if let Some(c) = self.clients.get(&cid) {
                         c.send(&ToClient::Bye(Bye {
-                            message: Some(format!("There is no space called {name}.")),
+                            message: Some(format!("There's no space called {name}.")),
                             take_back: a.adopt,
                             ..Bye::default()
                         }));
@@ -666,7 +663,6 @@ impl Server {
         id
     }
 
-    /// Makes a space current and starts what was running in it.
     fn open_space(&mut self, id: Uuid) {
         let Some(at) = self.space_at(id) else { return };
         let space = &mut self.spaces[at];
@@ -696,7 +692,7 @@ impl Server {
         self.redraw();
     }
 
-    /// With `restore = "tab"`, starts the sessions of the tab now in view.
+    /// For `restore = "tab"`.
     fn start_shown(&mut self, at: usize) {
         if self.config.restore != Restore::Tab {
             return;
@@ -731,7 +727,7 @@ impl Server {
         }
     }
 
-    /// Starts a session once another process releases its conversation.
+    /// Waits for another process to let go of the chat first.
     fn wait_for(&mut self, sid: Sid) {
         self.queue.retain(|q| q.sid != sid);
         self.queue.push_front(Queued {
@@ -741,13 +737,13 @@ impl Server {
         self.redraw();
     }
 
-    /// Brings in the conversation a client came from. Returns whether it could.
+    /// Returns false if the chat can't move in.
     fn adopt(&mut self, cid: u64, space: Uuid, conversation: String, cwd: &Path) -> bool {
         let Some(mut at) = self.space_at(space) else {
             return false;
         };
         let Some(transcript) = claude::transcript(&conversation) else {
-            self.toast(cid, "This chat is not saved, so it cannot move here");
+            self.toast(cid, "This chat isn't saved, so it can't move here");
             return false;
         };
         let sid = self.known(&conversation).unwrap_or_else(|| {
@@ -773,7 +769,7 @@ impl Server {
         true
     }
 
-    /// Brings a session into view: where it is, in an empty focused pane, or in a new tab.
+    /// Uses the pane it's already in, then an empty focused pane, then a new tab.
     fn place(&mut self, at: usize, sid: Sid) {
         let space = &mut self.spaces[at];
         if let Some((tab, pane)) = space.place_of(sid) {
@@ -828,7 +824,7 @@ impl Server {
         (area.width, area.height)
     }
 
-    /// The client whose size a space takes: the one last used.
+    /// The last used client sets the size.
     fn leader(&self, space: Uuid) -> Option<&View> {
         self.clients
             .values()
@@ -837,7 +833,6 @@ impl Server {
             .and_then(|c| c.view.as_ref())
     }
 
-    /// Starts a session's process, unless another Claude process has the conversation.
     fn start(&mut self, sid: Sid) {
         let size = self.pane_size(sid);
         let Some(at) = self.space_of(sid) else { return };
@@ -875,8 +870,8 @@ impl Server {
                     (s.fork_of, s.worktree) = (None, None);
                     argv.extend(["--resume".into(), id]);
                 } else {
-                    // Nothing was said yet, or it was said under another Claude folder.
-                    // The id stays, so the conversation can still be found there.
+                    // Either the chat is empty or it was saved under another Claude folder.
+                    // Keep the id so it can still turn up there.
                     if let Some(from) = s.fork_of.clone() {
                         argv.extend(["--resume".into(), from, "--fork-session".into()]);
                     }
@@ -916,9 +911,9 @@ impl Server {
                 self.next_poll = self.next_poll.min(Instant::now() + POLL / 4);
             }
             Err(e) => {
-                eprintln!("cannot start {program}: {e:#}");
+                eprintln!("can't start {program}: {e:#}");
                 s.set_status(Status::Failed(127));
-                let text = format!("Cannot start {program}: {e}");
+                let text = format!("Can't start {program}: {e}");
                 for cid in self.clients.keys().copied().collect::<Vec<_>>() {
                     self.toast(cid, text.clone());
                 }
@@ -973,7 +968,6 @@ impl Server {
         }
     }
 
-    /// Whether a user is looking at this session.
     fn watched(&self, at: usize, sid: Sid) -> bool {
         let id = self.spaces[at].id;
         let looking = |c: &Client| c.focused && c.view.as_ref().is_some_and(|v| v.space == id);
@@ -1033,7 +1027,6 @@ impl Server {
         self.touch(at);
     }
 
-    /// Reads the status of the Claude processes.
     fn poll(&mut self) {
         let mut running = claude::running();
         running.sort_by_key(|r| r.started_at);
@@ -1058,7 +1051,7 @@ impl Server {
                     hit
                 })
             });
-            // Claude can start further Claude processes. The pane shows its own, or the first.
+            // Claude can start other Claude processes. Show the pane's own, or the first.
             if direct.contains_key(&r.pid) {
                 found.extend(owner.map(|sid| (sid, i)));
             } else if let Some(sid) = owner {
@@ -1090,7 +1083,7 @@ impl Server {
                 let entry = found
                     .get(&sid)
                     .map(|i| &running[*i])
-                    // A leftover file of an earlier process with the same number.
+                    // Left over from an earlier process with the same id.
                     .filter(|r| r.started_at / 1000 + 5 >= live.started_at);
                 let branch = crate::git::branch(&s.cwd);
                 let mut changed = s.branch != branch;
@@ -1136,7 +1129,7 @@ impl Server {
                         }
                         changed |= s.set_status(Status::Running);
                     }
-                    // At a question before the session proper, or a Claude that keeps no record.
+                    // Claude is asking something before the chat starts, or doesn't save a status.
                     None if before == Status::Opening && live.started.elapsed() > QUIET_START => {
                         changed |= s.set_status(Status::Idle);
                     }
@@ -1202,7 +1195,7 @@ impl Server {
         }
     }
 
-    /// Runs what is due. Returns true when the server should end.
+    /// Returns true when the server should stop.
     fn tick(&mut self) -> bool {
         let now = Instant::now();
         self.kill_overdue(now);
@@ -1317,7 +1310,6 @@ impl Server {
         }
     }
 
-    /// Ends idle sessions that have been in no pane for a while.
     fn stop_unused(&mut self) {
         let limit = self.config.idle_stop_minutes * 60;
         if limit == 0 {
@@ -1341,7 +1333,6 @@ impl Server {
         }
     }
 
-    /// Gives every program the size of its pane.
     fn fit(&mut self) {
         for at in 0..self.spaces.len() {
             let Some(body) = self.leader(self.spaces[at].id).map(|v| v.areas().body) else {
@@ -1407,7 +1398,7 @@ impl Server {
             let waits = |id: &Sid| self.was_running.contains_key(id);
             match self.store.save(space, &waits) {
                 Ok(()) => space.unsaved = false,
-                Err(e) => failed = Some(format!("Cannot save {}: {e}", space.name)),
+                Err(e) => failed = Some(format!("Can't save {}: {e}", space.name)),
             }
         }
         if let Some(text) = failed {
@@ -1474,20 +1465,20 @@ impl Server {
         self.bye(cid, unused);
     }
 
-    /// The conversation a client brought in, when it is not running here after all.
+    /// The chat a client moved in, if it isn't running here.
     fn unused_adopted(&mut self, cid: u64) -> Option<String> {
         let id = self.clients.get(&cid)?.adopted.clone()?;
         if self.holder(&id).is_some() {
             return None;
         }
-        // It may still be waiting for its turn to start.
+        // It may still be queued.
         if let Some(sid) = self.known(&id) {
             self.end_session(sid);
         }
         Some(id)
     }
 
-    /// Lets clients go that wait for one of these sessions to end.
+    /// Lets go of clients waiting for these sessions to end.
     fn release(&mut self, ended: &[Sid]) {
         let waiting: Vec<(u64, String)> = self
             .clients
@@ -1501,7 +1492,7 @@ impl Server {
         }
     }
 
-    /// The focused conversation, when the terminal the client came from can go on with it.
+    /// The focused chat, if the client's terminal can take it back.
     fn to_take_back(&self, cid: u64) -> Option<(Sid, String)> {
         let c = self.clients.get(&cid).filter(|c| c.takes_back)?;
         let v = c.view.as_ref()?;
@@ -1564,7 +1555,7 @@ impl Server {
         self.spaces.remove(at);
         self.release(&ids);
         if let Err(e) = self.store.remove(id) {
-            eprintln!("cannot remove a space: {e}");
+            eprintln!("can't remove a space: {e}");
         }
         let viewers: Vec<u64> = self
             .clients

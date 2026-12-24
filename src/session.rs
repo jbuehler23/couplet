@@ -41,17 +41,17 @@ pub enum Kind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
     Stopped,
-    /// Queued to start, or started and not reporting yet.
+    /// Queued, or started with no status yet.
     Opening,
     Working,
     NeedsYou,
-    /// Finished while out of view.
+    /// Finished while nobody was looking at it.
     Done,
     Idle,
     /// A shell.
     Running,
     Failed(u32),
-    /// The conversation is open in a Claude process outside Couplet.
+    /// Open in a Claude process outside Couplet.
     Elsewhere,
 }
 
@@ -63,7 +63,7 @@ impl Status {
         )
     }
 
-    /// The groups of the session list, in its order.
+    /// Sidebar groups, in order.
     pub const GROUPS: [&str; 7] = [
         "Needs input",
         "Working",
@@ -91,11 +91,11 @@ impl Status {
 pub struct Session {
     pub id: Sid,
     pub kind: Kind,
-    /// The Claude conversation, also set for a shell in which Claude is running.
+    /// Also set for a shell with Claude running in it.
     pub claude_id: Option<String>,
-    /// A conversation to start as a copy of.
+    /// Chat to start as a copy of.
     pub fork_of: Option<String>,
-    /// A work tree to have Claude make, with its name or empty for one Claude picks.
+    /// Worktree name. If it's empty Claude picks one.
     pub worktree: Option<String>,
     pub cwd: PathBuf,
     pub branch: Option<String>,
@@ -105,7 +105,7 @@ pub struct Session {
     pub since: u64,
     pub waiting_for: Option<String>,
     pub live: Option<Live>,
-    /// Set when Couplet asked the process to end, so its exit is no failure.
+    /// Couplet asked it to stop, so its exit isn't a failure.
     pub stopping: bool,
 }
 
@@ -146,7 +146,7 @@ impl Session {
         changed
     }
 
-    /// Asks the process to end. Its exit arrives as a message later.
+    /// The exit arrives later as a message.
     pub fn stop(&mut self) -> Option<u32> {
         let live = self.live.as_ref().filter(|l| l.exited.is_none())?;
         let signal = match self.kind {
@@ -183,24 +183,23 @@ impl Dimensions for Size {
     }
 }
 
-/// Something a program in a pane asked its terminal to do.
+/// Requests from the program to its terminal.
 pub enum Effect {
     Copy(String),
     Bell,
 }
 
-/// A running process with its terminal.
 pub struct Live {
     pub term: Term<Proxy>,
     parser: Processor,
     events: Proxy,
     master: Box<dyn MasterPty + Send>,
     input: Sender<Vec<u8>>,
-    /// Bytes the program has not read yet.
+    /// Bytes the program hasn't read yet.
     unread: Arc<AtomicUsize>,
     pub pid: u32,
     size: (u16, u16),
-    /// Tells apart messages from this process and an earlier one of the session.
+    /// Tells this process apart from earlier ones in the session.
     pub run: Uuid,
     pub started: Instant,
     pub started_at: u64,
@@ -218,7 +217,7 @@ pub struct Spawn<'a> {
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Search {
-    /// From the newest line, after the text changed.
+    /// Search again from the newest line after the text changed.
     Again,
     Older,
     Newer,
@@ -312,7 +311,7 @@ impl Live {
         }
     }
 
-    /// Answers a question of the program, unless it does not read its answers.
+    /// Drops the reply if the program isn't reading.
     fn reply(&self, text: String) {
         if self.unread.load(Ordering::Relaxed) < MAX_UNREAD {
             self.write(text.into_bytes());
@@ -333,7 +332,7 @@ impl Live {
         self.answer(fg, bg)
     }
 
-    /// When a held-back synchronized update has to be shown at the latest.
+    /// Show a held-back synchronized update by this time.
     pub fn sync_deadline(&self) -> Option<Instant> {
         self.parser.sync_timeout().sync_timeout()
     }
@@ -389,7 +388,6 @@ impl Live {
         self.term.scroll_display(scroll);
     }
 
-    /// Selects a place that has `text` and brings it into view.
     pub fn find(&mut self, text: &str, search: Search) -> bool {
         let last = self.found().filter(|_| search != Search::Again);
         self.term.selection = None;
@@ -400,7 +398,7 @@ impl Live {
         let escaped: String = text
             .chars()
             .flat_map(|c| {
-                // Escaped angle brackets stand for the ends of a word.
+                // `\<` and `\>` would match the ends of a word.
                 let special = c.is_ascii_punctuation() && c != '<' && c != '>';
                 special.then_some('\\').into_iter().chain([c])
             })
@@ -460,7 +458,6 @@ impl Live {
         }
     }
 
-    /// The process in the foreground of the terminal.
     pub fn foreground(&self) -> Option<u32> {
         self.master.process_group_leader().map(|p| p as u32)
     }

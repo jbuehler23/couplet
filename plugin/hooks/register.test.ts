@@ -11,7 +11,6 @@ const ran = (stdout: string, exitCode = 0) => ({
   value: { exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
 })
 
-/** A chat with one message that cannot be swapped out, and a stand-in for Couplet. */
 function world(on: On, answers: Record<string, string | number>) {
   const seen = { ran: [] as string[], loads: 0 }
   mock.env(on, { HOME: '/home/me' })
@@ -33,7 +32,7 @@ function world(on: On, answers: Record<string, string | number>) {
   return { seen, clock }
 }
 
-test('a program of another make called couplet is not run', async ($, on) => {
+test('another program called couplet is not run', async ($, on) => {
   mock.env(on, { HOME: '/home/me' })
   const seen: string[] = []
   on('process.run', (_, e) => {
@@ -76,11 +75,11 @@ test('a busy chat stays', async ($, on) => {
 test('leaving opens the chat Couplet hands back', () => {
   const { back, note } = outcome({ ...LEFT, takeBack: 'other', running: 2 }, undefined)
   expect(back).toBe('other')
-  expect(note).toBe('2 sessions keep running. /tabs goes back.')
+  expect(note).toBe('2 sessions are still running. Type /tabs to go back.')
   expect(outcome(LEFT, undefined)).toEqual({ back: null, note: undefined })
 })
 
-test('a chat that may still run in Couplet is not opened a second time', () => {
+test('a chat that may still be running is not opened twice', () => {
   expect(outcome(undefined, { id: CHAT, isHeld: true }).back).toBe(null)
   expect(outcome(undefined, { id: CHAT, isHeld: undefined }).back).toBe(null)
 })

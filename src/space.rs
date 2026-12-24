@@ -11,7 +11,7 @@ use crate::session::{Kind, Session, Sid, Status, now};
 pub struct Tab {
     pub name: Option<String>,
     pub layout: Node,
-    /// What each pane shows. An empty pane offers to start something.
+    /// None for an empty pane.
     pub panes: BTreeMap<PaneId, Option<Sid>>,
     pub focus: PaneId,
     pub zoom: bool,
@@ -48,7 +48,7 @@ impl Tab {
         }
     }
 
-    /// Removes a pane. Returns false when it was the last one.
+    /// Returns false if it was the last pane.
     pub fn close(&mut self, pane: PaneId) -> bool {
         let order = self.layout.leaves();
         let Some(left) = self.layout.clone().without(pane) else {
@@ -74,7 +74,7 @@ pub struct Space {
     pub active: usize,
     pub sessions: Vec<Session>,
     pub last_used: u64,
-    /// Whether its sessions have been started since the server came up.
+    /// Its sessions have started since the server came up.
     pub opened: bool,
     pub unsaved: bool,
 }
@@ -103,7 +103,7 @@ impl Space {
         self.sessions.iter_mut().find(|s| s.id == id)
     }
 
-    /// Where the focused session works, or another of its tab if the pane is empty.
+    /// Uses another session in the tab if the pane is empty.
     pub fn folder_in_use(&self) -> Option<PathBuf> {
         let rest = self.tab().into_iter().flat_map(|t| t.panes.values());
         let mut ids = self.focused().into_iter().chain(rest.flatten().copied());
@@ -164,7 +164,6 @@ impl Space {
         }
     }
 
-    /// Takes a session out of its pane, and the pane out of its tab.
     pub fn close_pane_of(&mut self, id: Sid) {
         if let Some((tab, pane)) = self.place_of(id) {
             self.close_pane(tab, pane);
@@ -191,7 +190,7 @@ impl Space {
         }
     }
 
-    /// The most pressing status among a tab's sessions.
+    /// The most urgent status in the tab.
     pub fn tab_status(&self, tab: &Tab) -> Option<Status> {
         let rank = |s: Status| match s {
             Status::NeedsYou => 0,
@@ -292,7 +291,7 @@ impl Space {
         }
     }
 
-    /// Returns the space and the sessions that were running when it was saved.
+    /// Also returns the sessions that were running.
     fn from_saved(saved: SavedSpace) -> (Self, Vec<Sid>) {
         let running = saved
             .sessions
@@ -368,7 +367,7 @@ impl Store {
         self.dir.join(format!("{id}.json"))
     }
 
-    /// Saves a space. `waits` tells which sessions are still to be started again.
+    /// `waits` is true for sessions that still have to start again.
     pub fn save(&self, space: &Space, waits: &dyn Fn(&Sid) -> bool) -> std::io::Result<()> {
         std::fs::create_dir_all(&self.dir)?;
         let path = self.file(space.id);
@@ -383,7 +382,7 @@ impl Store {
         std::fs::remove_file(self.file(id))
     }
 
-    /// Reads the saved spaces, and says which files it could not read.
+    /// Also returns an error for each file it couldn't read.
     pub fn load(&self) -> (Vec<(Space, Vec<Sid>)>, Vec<String>) {
         let (mut spaces, mut problems) = (Vec::new(), Vec::new());
         let files = std::fs::read_dir(&self.dir).into_iter().flatten().flatten();
@@ -394,7 +393,7 @@ impl Store {
             match read_space(&path) {
                 Ok(saved) => spaces.push(Space::from_saved(saved)),
                 Err(e) => {
-                    let text = format!("Cannot read {}: {e:#}", crate::paths::tilde(&path));
+                    let text = format!("Can't read {}: {e:#}", crate::paths::tilde(&path));
                     eprintln!("{text}");
                     problems.push(text);
                 }
@@ -412,7 +411,7 @@ fn read_space(path: &Path) -> anyhow::Result<SavedSpace> {
     let bytes = std::fs::read(path)?;
     let Versioned { version } = serde_json::from_slice(&bytes)?;
     if version != SAVE_VERSION {
-        anyhow::bail!("another version of Couplet wrote it");
+        anyhow::bail!("it's from another version of Couplet");
     }
     Ok(serde_json::from_slice(&bytes)?)
 }

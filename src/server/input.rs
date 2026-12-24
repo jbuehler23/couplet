@@ -27,7 +27,7 @@ impl Server {
         if c.leaving.is_some() {
             return;
         }
-        // The size of the client in use decides the size of the panes.
+        // Panes take the size of the client in use.
         let took_over = !matches!(event, Event::FocusLost | Event::Mouse(_));
         if took_over {
             c.last_input = Instant::now();
@@ -335,7 +335,7 @@ impl Server {
                         list.at = 0;
                     }
                     KeyCode::Char(c) if plain && list.kind != ListKind::Menu => {
-                        // A leading slash only says that a search follows.
+                        // A leading slash just starts the search.
                         if c != '/' || !list.query.is_empty() {
                             list.query.push(c);
                             list.at = 0;
@@ -416,7 +416,7 @@ impl Server {
                 c.drag = Some(Drag::Divider(d));
                 c.dirty = true;
                 v.side_focus = false;
-                // The line between stacked panes holds the title of the lower one.
+                // The line between stacked panes is the title of the lower one.
                 let title = v.hits.iter().rev().find_map(|(r, h)| match h {
                     Hit::Pane(pane, _) if r.contains((x, y).into()) => Some(*pane),
                     _ => None,
@@ -481,7 +481,6 @@ impl Server {
         self.redraw();
     }
 
-    /// Ends searches in sessions their client no longer shows.
     pub(super) fn end_stray_finds(&mut self) {
         let stray: Vec<u64> = self
             .clients

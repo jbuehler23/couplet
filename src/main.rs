@@ -33,7 +33,7 @@ struct Cli {
 
 #[derive(Args, Default)]
 struct Open {
-    /// Space to open, by default the one for the current folder.
+    /// Space to open, by default the one for this folder.
     name: Option<String>,
     /// Open the last space you used.
     #[arg(short, long, conflicts_with = "name")]
@@ -41,16 +41,16 @@ struct Open {
     /// Pick a space from a list.
     #[arg(short, long, conflicts_with_all = ["name", "resume"])]
     pick: bool,
-    /// Make another space for the current folder.
+    /// Make another space for this folder.
     #[arg(short, long, conflicts_with_all = ["resume", "pick"])]
     new: bool,
-    /// Bring in this conversation from the Claude session that ran Couplet.
+    /// Chat to move in from the Claude session that ran Couplet.
     #[arg(long, hide = true)]
     adopt: Option<String>,
-    /// The Claude session that ran Couplet can go on with a conversation.
+    /// Token the plugin uses to read how Couplet ended.
     #[arg(long, hide = true)]
     from_claude: Option<String>,
-    /// That Claude session still shows a chat of its own, so take none back.
+    /// That Claude session still has a chat open, so don't give one back.
     #[arg(long, hide = true)]
     keep: bool,
 }
@@ -59,20 +59,20 @@ struct Open {
 enum Cmd {
     /// List spaces.
     Ls,
-    /// Delete a space. Its chats are kept.
+    /// Delete a space but keep its chats.
     Rm { name: String },
     /// Stop all sessions and the server.
     Stop,
-    /// Leave Couplet from a session inside it.
+    /// Leave from inside Couplet.
     #[command(hide = true)]
     Leave,
-    /// Print how the Couplet started by this Claude session ended.
+    /// Print how Couplet ended, for the plugin.
     #[command(hide = true)]
     Left { token: String },
-    /// Say whether a conversation is running in Couplet.
+    /// Check if a chat is running in Couplet.
     #[command(hide = true)]
     Holds { id: String },
-    /// Succeed when a conversation is saved, so that it can move.
+    /// Check if a chat is saved, so it can move.
     #[command(hide = true)]
     CanMove { id: String },
     #[command(hide = true)]
@@ -101,7 +101,7 @@ fn main() -> Result<()> {
         Some(Cmd::Holds { id }) => done(client::ask(Request::Holds(id))?, "no"),
         Some(Cmd::CanMove { id }) => match claude::transcript(&id) {
             Some(_) => Ok(()),
-            None => bail!("this conversation is not saved"),
+            None => bail!("this chat isn't saved"),
         },
         Some(Cmd::Rm { name }) => {
             client::connect(true)?;
@@ -109,7 +109,7 @@ fn main() -> Result<()> {
         }
         Some(Cmd::Leave) => match std::env::var("COUPLET_SESSION") {
             Ok(id) => done(client::ask(Request::Leave(id))?, ""),
-            Err(_) => bail!("this is not a Couplet session"),
+            Err(_) => bail!("this isn't a Couplet session"),
         },
         Some(Cmd::Left { token }) => {
             let file = left_file(&token)?;

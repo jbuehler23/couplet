@@ -11,7 +11,7 @@ pub type Rgb = (u8, u8, u8);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum Target {
-    /// The space last used for the client's folder, or a new one.
+    /// The last space used in this folder, or a new one.
     Folder,
     Recent,
     Named(String),
@@ -27,9 +27,9 @@ pub struct Attach {
     pub cwd: PathBuf,
     pub env: Vec<(String, String)>,
     pub target: Target,
-    /// A Claude conversation to bring in from the terminal the client was started in.
+    /// Chat to move in from the terminal Couplet was opened in.
     pub adopt: Option<String>,
-    /// Whether that terminal can take a conversation back on leaving.
+    /// That terminal can take a chat back.
     pub takes_back: bool,
     pub fg: Option<Rgb>,
     pub bg: Option<Rgb>,
@@ -40,15 +40,15 @@ pub struct Attach {
 pub enum Request {
     List,
     Stop,
-    /// Detach the clients that show this session.
+    /// Detach the clients showing this session.
     Leave(String),
     Delete(String),
-    /// Whether a conversation is running in a session, "yes" or "no".
+    /// Replies "yes" or "no".
     Holds(String),
 }
 
-/// `Hello` and `Ask(Stop)` must keep their encoding, so that `couplet stop` can
-/// end a server of any version.
+/// `Hello` and `Ask(Stop)` must keep their encoding so `couplet stop` works on a
+/// server of any version.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum ToServer {
     Hello(u32),

@@ -40,7 +40,7 @@ pub enum Action {
 
 pub struct Def {
     pub action: Action,
-    /// The name used in the config file.
+    /// Name in the config file.
     pub id: &'static str,
     pub keys: &'static [&'static str],
     pub label: &'static str,
@@ -63,7 +63,7 @@ const fn def(
     }
 }
 
-/// Default keys that work without the prefix, by the id of their action.
+/// These work without the prefix.
 pub const SHORTCUTS: &[(&str, &[&str])] = &[
     ("next-tab", &["shift+right", "ctrl+pagedown"]),
     ("prev-tab", &["shift+left", "ctrl+pageup"]),

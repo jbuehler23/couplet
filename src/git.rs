@@ -1,15 +1,12 @@
-//! Reads the root and branch of a repository without running git.
-
 use std::path::{Path, PathBuf};
 
-/// The folder with the HEAD of the work tree that holds `folder`.
 fn git_dir(folder: &Path) -> Option<PathBuf> {
     folder.ancestors().find_map(|dir| {
         let git = dir.join(".git");
         if git.is_dir() {
             return Some(git);
         }
-        // Work trees and submodules have a file that points at the folder.
+        // Worktrees and submodules have a file with the path instead.
         let text = std::fs::read_to_string(&git).ok()?;
         Some(dir.join(text.strip_prefix("gitdir:")?.trim()))
     })
@@ -19,12 +16,12 @@ pub fn is_repo(folder: &Path) -> bool {
     git_dir(folder).is_some()
 }
 
-/// The checked out branch, or the start of the commit when there is none.
+/// A short commit hash if no branch is checked out.
 pub fn branch(folder: &Path) -> Option<String> {
     let head = std::fs::read_to_string(git_dir(folder)?.join("HEAD")).ok()?;
     let head = head.trim();
     let name = match head.strip_prefix("ref: ") {
-        // Repositories with another way to store branches leave this name here.
+        // Repositories using reftable have this placeholder in HEAD.
         Some("refs/heads/.invalid") => return None,
         Some(name) => name.strip_prefix("refs/heads/").unwrap_or(name),
         None => head.get(..7)?,

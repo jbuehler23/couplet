@@ -6,7 +6,7 @@ pub fn alive(pid: u32) -> bool {
     ok || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
 }
 
-/// Whether `pid` runs and is the process that started at `start`, not a later one.
+/// Checks the start time too, since process ids get reused.
 pub fn is(pid: u32, start: Option<&str>) -> bool {
     alive(pid) && start.is_none_or(|want| started(pid).is_none_or(|is| is == want))
 }
@@ -23,8 +23,7 @@ fn started(_pid: u32) -> Option<String> {
     None
 }
 
-/// Whether `pid` is surely the Claude process that started at `start`. Where start
-/// times cannot be compared, its command has to be Claude's.
+/// Checks the command if there are no start times to compare.
 pub fn is_claude(pid: u32, start: Option<&str>) -> bool {
     match (start, started(pid)) {
         (Some(want), Some(is)) => want == is,
@@ -47,14 +46,12 @@ fn command(pid: u32) -> Option<String> {
     Some(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-/// Asks a single process to end.
 pub fn terminate(pid: u32) {
     if pid > 1 {
         unsafe { libc::kill(pid as i32, libc::SIGTERM) };
     }
 }
 
-/// Signals the process group that `pid` leads.
 pub fn signal_group(pid: u32, signal: i32) {
     if pid > 1 {
         unsafe { libc::killpg(pid as i32, signal) };
@@ -70,7 +67,7 @@ pub fn parents() -> HashMap<u32, u32> {
         .filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok())
         .filter_map(|pid| {
             let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-            // The name is in parentheses and may itself hold spaces or parentheses.
+            // The name is in parentheses and can contain spaces or parentheses.
             let rest = stat.rsplit_once(')')?.1;
             Some((pid, rest.split_whitespace().nth(1)?.parse().ok()?))
         })

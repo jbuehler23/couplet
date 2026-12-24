@@ -78,7 +78,7 @@ impl World {
         ]
     }
 
-    /// Socket paths have to be short, so they cannot be in the target folder.
+    /// Socket paths have to be short, so don't use the target folder.
     fn tag(&self) -> String {
         let name = self.dir.file_name().unwrap().to_string_lossy();
         format!("{}-{name}", std::process::id())
@@ -110,7 +110,6 @@ impl World {
         Screen::new(cmd, size)
     }
 
-    /// A Claude process outside Couplet that has the chat open.
     fn claude_outside(&self, id: &str, env: &[(&str, &str)]) -> std::process::Child {
         let child = Command::new(self.dir.join("claude.sh"))
             .args(["--resume", id])
@@ -130,7 +129,6 @@ impl World {
         child
     }
 
-    /// Saves a chat with a title that was held in a folder of the test.
     fn save_titled(&self, id: &str, folder: &str, title: &str) {
         let folder = self.dir.join(folder).display().to_string();
         let project = folder.replace(|c: char| !c.is_ascii_alphanumeric(), "-");
@@ -152,7 +150,7 @@ impl World {
         std::fs::write(self.dir.join("claude").join(name), "").unwrap();
     }
 
-    /// The arguments Claude was started with so far, and forgets them.
+    /// Also clears the list.
     fn starts(&self) -> Vec<String> {
         let file = self.dir.join("claude/starts");
         let text = std::fs::read_to_string(&file).unwrap_or_default();
@@ -189,7 +187,6 @@ impl Dimensions for Size {
     }
 }
 
-/// A terminal with Couplet in it.
 struct Screen {
     term: Arc<Mutex<Term<VoidListener>>>,
     writer: Arc<Mutex<Box<dyn Write + Send>>>,
@@ -266,7 +263,6 @@ impl Screen {
             .unwrap();
     }
 
-    /// Presses the prefix and then a key.
     fn act(&self, key: &str) {
         self.send("\x11");
         std::thread::sleep(Duration::from_millis(60));
@@ -274,7 +270,6 @@ impl Screen {
         std::thread::sleep(Duration::from_millis(150));
     }
 
-    /// Waits until Couplet has ended by itself.
     fn ended(mut self) -> bool {
         let limit = Instant::now() + Duration::from_secs(10);
         while Instant::now() < limit {
@@ -367,7 +362,7 @@ fn a_click_on_a_pane_that_is_gone_does_nothing() {
     s.act("a");
     s.wait("two sessions", idle(2));
     s.act("p");
-    // The tab changes and the click arrives before the next frame.
+    // Click before the next frame is drawn.
     for _ in 0..5 {
         s.send("\x1b2\x1b[<0;150;20M\x1b[<0;150;20m\x11z");
         s.send("\x1b1\x1b[<0;150;20M\x1b[<0;150;20m\x11z");
@@ -527,7 +522,7 @@ fn a_damaged_space_is_reported_and_kept() {
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     std::fs::write(&file, "{").unwrap();
     let s = w.open("one", WIDE, &[]);
-    s.wait_for("Cannot read");
+    s.wait_for("Can't read");
     assert_eq!(std::fs::read_to_string(file).unwrap(), "{");
 }
 
@@ -611,7 +606,7 @@ fn chats_of_other_folders_open_in_their_own_folder() {
     s.send("two far\r");
     s.wait_for("far chat is open outside Couplet");
     assert!(w.starts().is_empty());
-    // The test stands in for the chat that Couplet was opened from.
+    // The test plays the chat Couplet was opened from.
     s.send("\r");
     s.wait_for("Couplet was opened from this");
     std::fs::remove_file(record).unwrap();
@@ -689,7 +684,7 @@ fn a_chat_open_twice_outside_moves_here_once_both_may_end() {
     s.wait_for("close it there and open it here");
     s.send("\r");
     s.wait_for("Stop this session and open it here?");
-    s.wait_for("It is busy outside Couplet: Is it far? Yes");
+    s.wait_for("It's busy outside Couplet: Is it far? Yes");
     s.send("\r");
     s.wait("no question", |t| !t.contains("Stop this session"));
     assert!(quiet.try_wait().unwrap().is_none());

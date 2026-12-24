@@ -17,7 +17,7 @@ use crate::space::Space;
 
 pub struct Scene<'a> {
     pub space: &'a Space,
-    /// Sessions in every space that need input.
+    /// Across all spaces.
     pub waiting: usize,
     pub config: &'a Config,
     pub now: u64,
@@ -69,7 +69,6 @@ impl Theme {
         Style::new().fg(self.select)
     }
 
-    /// The sign for a status and its color.
     fn mark(&self, status: Status, beat: usize) -> (&'static str, Style) {
         let spin = glyphs::SPINNER[beat % glyphs::SPINNER.len()];
         match status {
@@ -106,11 +105,10 @@ fn waiting_text(n: usize, place: &str) -> Option<String> {
     (n > 0).then(|| format!("{} {n} {verb} input{place}", glyphs::STAR))
 }
 
-/// Breaks text into lines of at most `max` columns, between words where it can.
 fn wrap(text: &str, max: u16) -> Vec<String> {
     let mut lines = vec![String::new()];
     for mut word in text.split_whitespace() {
-        // A word that is too long for any line starts on its own and is cut.
+        // Break words that are too long for one line.
         while width(word) > max.max(1) {
             if lines.last().is_some_and(|l| !l.is_empty()) {
                 lines.push(String::new());
@@ -141,7 +139,6 @@ fn wrap(text: &str, max: u16) -> Vec<String> {
     lines
 }
 
-/// The end of `text` that fits in `max` columns.
 fn last_columns(text: &str, max: u16) -> &str {
     let mut used = 0;
     let fits = text.char_indices().rev().take_while(|(_, c)| {
@@ -151,7 +148,6 @@ fn last_columns(text: &str, max: u16) -> &str {
     &text[fits.last().map_or(text.len(), |(i, _)| i)..]
 }
 
-/// The rules between panes, joined where they meet.
 #[derive(Default)]
 struct Rules {
     across: Vec<Rect>,
@@ -333,7 +329,6 @@ impl Painter<'_> {
         }
     }
 
-    /// Draws a rule along the top of `r`.
     fn rule(&mut self, r: Rect, style: Style, rules: &mut Rules) {
         for x in r.left()..r.right() {
             self.f.text(x, r.y, 1, line::HORIZONTAL, style);
@@ -341,7 +336,7 @@ impl Painter<'_> {
         rules.across.push(Rect::new(r.x, r.y, r.width, 1));
     }
 
-    /// Writes the title of a pane and returns the column after it.
+    /// Returns the column after the title.
     fn pane_title(&mut self, session: Option<&Session>, head: Rect, focused: bool) -> u16 {
         let mut x = head.x + 2;
         if let Some(s) = session {
@@ -403,7 +398,7 @@ impl Painter<'_> {
         }
     }
 
-    /// Writes hints with a dot between them, leaving out those that do not fit.
+    /// Leaves out hints that don't fit.
     fn hints(
         &mut self,
         mut x: u16,
@@ -428,7 +423,6 @@ impl Painter<'_> {
         x
     }
 
-    /// A short list of keys in a pane that shows no program.
     fn offer(&mut self, area: Rect, title: &str, rows: &[(&str, &str, Cmd)]) {
         self.f.fill(area, Style::new());
         if area.height < 1 || area.width < 12 {
@@ -577,7 +571,7 @@ impl Painter<'_> {
         let room = area.right().saturating_sub(left + add);
         let total: u32 = labels.iter().map(|(_, w)| (*w + gap) as u32).sum();
         let scrolls = total > room as u32;
-        // Room for the number of tabs out of sight on each side.
+        // Room for the count of hidden tabs on each side.
         let more = if scrolls { 5 } else { 0 };
 
         let fits = |from: usize| {
@@ -802,7 +796,7 @@ impl Painter<'_> {
         }
     }
 
-    /// Writes the keys to know from `x` on and returns the column after them.
+    /// Returns the column after the hints.
     fn key_hints(&mut self, view: &View, x: u16, y: u16, edge: u16, dot: bool) -> u16 {
         let config = self.scene.config;
         let prefix = config.prefix;
@@ -846,11 +840,11 @@ impl Painter<'_> {
         }
     }
 
-    /// Writes messages and keys at the bottom of the sidebar. Returns the rest of it.
+    /// Returns the rest of the sidebar.
     fn side_footer(&mut self, view: &View, area: Rect) -> Rect {
         let (x, w) = (area.x + 2, area.width.saturating_sub(3));
         let space = self.scene.space;
-        // Outside full screen, Claude leaves the last row of its pane empty.
+        // Claude leaves the last row empty outside full screen.
         let raised = space.sessions.iter().any(|s| {
             let live = s.live.as_ref().filter(|l| l.exited.is_none());
             let inline = live.is_some_and(|l| !l.mode().contains(TermMode::ALT_SCREEN));
@@ -863,7 +857,7 @@ impl Painter<'_> {
             && !view.prefix
             && area.height > 12
         {
-            // It gets a row of its own where both do not fit on one.
+            // Use two rows if both don't fit on one.
             let text = format!("{} {key} to leave", config.prefix);
             let both = width(&format!("{} for commands", config.prefix)) + 3 + width(&text);
             if both > w {
@@ -892,7 +886,6 @@ impl Painter<'_> {
         Rect::new(area.x, area.y, area.width, y.saturating_sub(area.y + 1))
     }
 
-    /// The commands used most, in columns over the bottom of the screen.
     fn commands(&mut self, view: &View) {
         const COMMANDS: &[(Action, &str)] = &[
             (Action::NewSession, "for new session"),
@@ -950,7 +943,6 @@ impl Painter<'_> {
         self.key_hints(view, r.x + 2, r.bottom() - 1, r.right(), false);
     }
 
-    /// Clears a panel over the bottom of the screen and fades the rest.
     fn panel(&mut self, h: u16) -> Rect {
         let all = self.f.area();
         let h = h.min(all.height);
@@ -966,8 +958,7 @@ impl Painter<'_> {
         r
     }
 
-    /// The search of a pane, over its last line, or its first when the last is
-    /// what the search has found.
+    /// Goes on the last line of the pane, or the first if it would cover the match.
     fn find(&mut self, area: Rect, text: &str, found: bool, covered: bool) {
         if area.height == 0 || area.width < 8 {
             return;
@@ -1009,7 +1000,7 @@ impl Painter<'_> {
                 self.f.text(x, r.y + 1, w, title, bold());
                 self.f.text(x, y, 2, glyphs::POINTER, self.theme.select());
                 if text.is_empty() && matches!(purpose, Purpose::Worktree(_)) {
-                    let hint = "name, or nothing to have Claude pick one";
+                    let hint = "name, leave empty to let Claude pick";
                     self.f.text(x + 2, y, w - 2, hint, self.theme.faint);
                 }
                 let end = self
@@ -1082,11 +1073,11 @@ impl Painter<'_> {
         let menu = list.kind == ListKind::Menu;
         let lines = list_lines(list, &matches);
         let every: Vec<usize> = (0..list.rows.len()).collect();
-        // The panel keeps its height while a search narrows the rows.
+        // Keep the height while a search narrows the list.
         let tall = list_lines(list, &every).len().clamp(1, 200) as u16;
         let head = 2 + u16::from(!list.about.is_empty()) + if menu { 0 } else { 2 };
         let screen = self.f.area().height;
-        // A short terminal gets the title, the search and the rows alone.
+        // Short terminals only get the title, search and rows.
         let tight = screen < head + 6;
         let search = !menu && screen > 3;
         let r = self.panel(if tight {
@@ -1120,7 +1111,7 @@ impl Painter<'_> {
             .position(|l| *l == Line::Item(list.at))
             .unwrap_or(0);
         if room > 0 {
-            // Scroll far enough up to show the heading over the first row.
+            // Show the heading above the first row too.
             let from = if at > 0 && matches!(lines[at - 1], Line::Group(_)) {
                 at - 1
             } else {
@@ -1218,18 +1209,16 @@ impl Painter<'_> {
     }
 }
 
-/// A line of a list with headings.
 #[derive(PartialEq)]
 enum Line {
     Gap,
     Group(String),
     Item(usize),
-    /// More about the item above.
+    /// More about the row above.
     Detail(usize, String),
 }
 
-/// What the user has to answer, or where the session works when that is not
-/// the folder of its space.
+/// What the session is waiting for, or its folder if it isn't the space's.
 fn detail(space: &Space, s: &Session) -> Option<String> {
     if s.status == Status::NeedsYou && s.waiting_for.is_some() {
         return s.waiting_for.clone();
@@ -1241,7 +1230,7 @@ fn detail(space: &Space, s: &Session) -> Option<String> {
         Ok(inside) => inside.display().to_string(),
         Err(_) => s.cwd.file_name()?.to_string_lossy().into_owned(),
     };
-    // Claude keeps work trees in a folder of the repository.
+    // Claude keeps worktrees in here.
     let folder = folder.replace(".claude/worktrees/", "");
     let folder = crate::paths::plain(&folder);
     Some(match &s.branch {
@@ -1416,7 +1405,7 @@ mod tests {
     fn question() -> Overlay {
         Overlay::Confirm {
             text: "Delete the space work?".into(),
-            about: "Its chats are kept.".into(),
+            about: "This won't delete its chats.".into(),
             yes: Cmd::StopServer,
             at: 0,
         }

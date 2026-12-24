@@ -3,7 +3,7 @@ use crossterm::event::{
     KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
 
-/// One key press with its modifiers, as bindings name it (`ctrl+q`, `%`, `shift+left`).
+/// A key as written in the config, like `ctrl+q`, `%` or `shift+left`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Chord {
     pub code: KeyCode,
@@ -130,7 +130,6 @@ fn modifier_code(mods: KeyModifiers) -> u8 {
     n + 1
 }
 
-/// The bytes a program in a pane expects for `key`, given the modes it has set.
 pub fn encode_key(key: &KeyEvent, mode: TermMode) -> Vec<u8> {
     if key.kind == KeyEventKind::Release {
         return Vec::new();
@@ -256,7 +255,7 @@ fn encode_functional(code: KeyCode, mods: KeyModifiers, mode: TermMode) -> Optio
     Some(seq.into_bytes())
 }
 
-/// The bytes for a mouse event at `(x, y)` inside a pane, if its program asked for it.
+/// None if the program didn't ask for mouse events.
 pub fn encode_mouse(ev: &MouseEvent, x: u16, y: u16, mode: TermMode) -> Option<Vec<u8>> {
     if !mode.intersects(TermMode::MOUSE_MODE) {
         return None;
@@ -310,7 +309,7 @@ pub fn encode_mouse(ev: &MouseEvent, x: u16, y: u16, mode: TermMode) -> Option<V
 
 pub fn encode_paste(text: &str, mode: TermMode) -> Vec<u8> {
     if mode.contains(TermMode::BRACKETED_PASTE) {
-        // Without escapes the text cannot end the paste early.
+        // Without this, pasted text could end the paste early.
         let clean = text.replace(['\x1b', '\u{9b}'], "");
         format!("\x1b[200~{clean}\x1b[201~").into_bytes()
     } else {

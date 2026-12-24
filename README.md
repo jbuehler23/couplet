@@ -45,7 +45,7 @@ couplet --resume    open the last space you used
 couplet --pick      pick a space from a list
 couplet --new       make another space for this folder
 couplet ls          list spaces
-couplet rm NAME     delete a space, its chats are kept
+couplet rm NAME     delete a space but keep its chats
 couplet stop        stop all sessions
 ```
 
